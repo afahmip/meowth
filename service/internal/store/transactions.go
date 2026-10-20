@@ -21,6 +21,7 @@ func NewTransactionStore(db *sql.DB) *TransactionStore {
 type ListFilter struct {
 	CategoryID string
 	AccountID  string
+	Type       string
 	From       string
 	To         string
 	Keyword    string
@@ -41,6 +42,10 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 	if f.AccountID != "" {
 		conditions = append(conditions, "(t.account_id = ? OR t.to_account_id = ?)")
 		args = append(args, f.AccountID, f.AccountID)
+	}
+	if f.Type != "" {
+		conditions = append(conditions, "t.type = ?")
+		args = append(args, f.Type)
 	}
 	if f.From != "" {
 		conditions = append(conditions, "t.transaction_date >= ?")

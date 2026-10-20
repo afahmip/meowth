@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../api/category_api.dart';
 import '../api/transaction_api.dart';
@@ -27,12 +29,23 @@ class _HomeScreenState extends State<HomeScreen> {
   late final TransactionApi _api;
   late final CategoryApi _categoryApi;
   final _scrollController = ScrollController();
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
   List<Transaction> _transactions = [];
+  List<Category> _categories = [];
   Map<int, Category> _categoriesById = {};
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
   String? _error;
+
+  int? _filterCategoryId;
+  String? _filterType;
+  DateTime? _filterFrom;
+  DateTime? _filterTo;
+
+  bool get _hasActiveFilters =>
+      _filterCategoryId != null || _filterType != null || _filterFrom != null || _filterTo != null;
 
   @override
   void initState() {
@@ -47,7 +60,45 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
+  }
+
+  void _onSearchChanged(String _) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), _load);
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _openFilterSheet() async {
+    final result = await showModalBottomSheet<_TransactionFilters>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => _FilterSheet(
+        categories: _categories,
+        initial: _TransactionFilters(
+          categoryId: _filterCategoryId,
+          type: _filterType,
+          from: _filterFrom,
+          to: _filterTo,
+        ),
+      ),
+    );
+    if (result == null) return;
+    setState(() {
+      _filterCategoryId = result.categoryId;
+      _filterType = result.type;
+      _filterFrom = result.from;
+      _filterTo = result.to;
+    });
+    _load();
   }
 
   void _onScroll() {
@@ -65,7 +116,14 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     try {
       final results = await Future.wait([
-        _api.list(limit: _pageSize),
+        _api.list(
+          limit: _pageSize,
+          categoryId: _filterCategoryId?.toString(),
+          type: _filterType,
+          from: _filterFrom == null ? null : _fmtDate(_filterFrom!),
+          to: _filterTo == null ? null : _fmtDate(_filterTo!),
+          keyword: _searchController.text.trim(),
+        ),
         _categoryApi.list(),
       ]);
       final page = results[0] as TransactionPage;
@@ -73,6 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _transactions = page.items;
         _hasMore = page.hasMore;
+        _categories = cats;
         _categoriesById = {for (final c in cats) c.id: c};
       });
     } catch (e) {
@@ -85,7 +144,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadMore() async {
     setState(() => _loadingMore = true);
     try {
-      final page = await _api.list(limit: _pageSize, offset: _transactions.length);
+      final page = await _api.list(
+        limit: _pageSize,
+        offset: _transactions.length,
+        categoryId: _filterCategoryId?.toString(),
+        type: _filterType,
+        from: _filterFrom == null ? null : _fmtDate(_filterFrom!),
+        to: _filterTo == null ? null : _fmtDate(_filterTo!),
+        keyword: _searchController.text.trim(),
+      );
       setState(() {
         _transactions = [..._transactions, ...page.items];
         _hasMore = page.hasMore;
@@ -110,6 +177,67 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Color(0xFF111827),
             fontSize: 17,
             fontWeight: FontWeight.w600,
+          ),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(56),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: _onSearchChanged,
+                    decoration: InputDecoration(
+                      hintText: 'Search transactions',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFF3F4F6),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Stack(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: _hasActiveFilters ? const Color(0xFF111827) : const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: IconButton(
+                        icon: Icon(
+                          Icons.tune,
+                          size: 20,
+                          color: _hasActiveFilters ? Colors.white : const Color(0xFF111827),
+                        ),
+                        tooltip: 'Filter',
+                        onPressed: _openFilterSheet,
+                      ),
+                    ),
+                    if (_hasActiveFilters)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFDC2626),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -312,6 +440,221 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           );
         },
+      ),
+    );
+  }
+}
+
+class _TransactionFilters {
+  final int? categoryId;
+  final String? type;
+  final DateTime? from;
+  final DateTime? to;
+
+  const _TransactionFilters({this.categoryId, this.type, this.from, this.to});
+}
+
+class _FilterSheet extends StatefulWidget {
+  final List<Category> categories;
+  final _TransactionFilters initial;
+
+  const _FilterSheet({required this.categories, required this.initial});
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late int? _categoryId;
+  late String? _type;
+  late DateTime? _from;
+  late DateTime? _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _categoryId = widget.initial.categoryId;
+    _type = widget.initial.type;
+    _from = widget.initial.from;
+    _to = widget.initial.to;
+  }
+
+  Future<void> _pickDate(bool isFrom) async {
+    final initial = (isFrom ? _from : _to) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isFrom) {
+        _from = picked;
+      } else {
+        _to = picked;
+      }
+    });
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Filter',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _categoryId = null;
+                    _type = null;
+                    _from = null;
+                    _to = null;
+                  }),
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _label('Type'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                _choiceChip('All', _type == null, () => setState(() => _type = null)),
+                for (final t in const ['expense', 'income', 'transfer'])
+                  _choiceChip(
+                    t[0].toUpperCase() + t.substring(1),
+                    _type == t,
+                    () => setState(() => _type = t),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _label('Category'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _choiceChip('All', _categoryId == null, () => setState(() => _categoryId = null)),
+                for (final c in widget.categories)
+                  _choiceChip(
+                    c.label,
+                    _categoryId == c.id,
+                    () => setState(() => _categoryId = c.id),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _label('Date range'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: _dateChip('From', _from, () => _pickDate(true))),
+                const SizedBox(width: 8),
+                Expanded(child: _dateChip('To', _to, () => _pickDate(false))),
+              ],
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(
+                  context,
+                  _TransactionFilters(categoryId: _categoryId, type: _type, from: _from, to: _to),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF111827),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  elevation: 0,
+                ),
+                child: const Text('Apply'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _label(String text) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: Color(0xFF374151),
+        ),
+      );
+
+  Widget _choiceChip(String label, bool selected, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF111827) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? const Color(0xFF111827) : const Color(0xFFE5E7EB),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: selected ? Colors.white : const Color(0xFF374151),
+            ),
+          ),
+        ),
+      );
+
+  Widget _dateChip(String label, DateTime? date, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              date == null ? 'Any' : _fmtDate(date),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF111827),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

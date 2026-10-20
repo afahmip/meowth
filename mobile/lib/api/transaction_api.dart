@@ -10,6 +10,7 @@ class TransactionApi {
 
   Future<TransactionPage> list({
     String? categoryId,
+    String? type,
     String? from,
     String? to,
     String? keyword,
@@ -18,6 +19,7 @@ class TransactionApi {
   }) async {
     final params = <String, String>{
       if (categoryId != null) 'category_id': categoryId,
+      if (type != null) 'type': type,
       if (from != null) 'from': from,
       if (to != null) 'to': to,
       if (keyword != null && keyword.isNotEmpty) 'q': keyword,

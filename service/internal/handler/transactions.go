@@ -41,6 +41,7 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 	txns, hasMore, err := h.store.List(r.Context(), store.ListFilter{
 		CategoryID: q.Get("category_id"),
 		AccountID:  q.Get("account_id"),
+		Type:       q.Get("type"),
 		From:       q.Get("from"),
 		To:         q.Get("to"),
 		Keyword:    q.Get("q"),
