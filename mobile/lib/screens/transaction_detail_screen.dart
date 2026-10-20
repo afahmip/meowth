@@ -27,7 +27,6 @@ class TransactionDetailScreen extends StatefulWidget {
 class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
   late final CategoryApi _categoryApi;
   late final PaymentMethodApi _paymentMethodApi;
-  late List<TransactionItem> _items;
   List<Category> _categories = [];
   List<PaymentMethod> _paymentMethods = [];
 
@@ -36,7 +35,6 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     super.initState();
     _categoryApi = CategoryApi(AppConfig.baseUrl);
     _paymentMethodApi = PaymentMethodApi(AppConfig.baseUrl);
-    _items = List.of(widget.transaction.items);
     _loadCategories();
     _loadPaymentMethods();
   }
@@ -46,7 +44,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
       final cats = await _categoryApi.list();
       if (mounted) setState(() => _categories = cats);
     } catch (_) {
-      // Item category editing just stays unavailable if this fails.
+      // Item category labels just stay hidden if this fails.
     }
   }
 
@@ -92,78 +90,6 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     if (confirmed != true) return;
     await widget.api.delete(widget.transaction.id);
     if (context.mounted) Navigator.pop(context, 'deleted');
-  }
-
-  Future<void> _editItemCategory(TransactionItem item) async {
-    if (_categories.isEmpty) return;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                'Item Category',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF111827),
-                ),
-              ),
-            ),
-            for (final c in _categories)
-              ListTile(
-                leading: Text(
-                  c.emoji.isNotEmpty ? c.emoji : '🏷️',
-                  style: const TextStyle(fontSize: 20),
-                ),
-                title: Text(c.name),
-                trailing: item.categoryId == c.id
-                    ? const Icon(Icons.check, color: Color(0xFF111827))
-                    : null,
-                onTap: () => Navigator.pop(ctx, c.id),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (selected == null || selected == item.categoryId) return;
-
-    final index = _items.indexWhere((i) => i.id == item.id);
-    final previous = _items[index];
-    setState(() {
-      _items[index] = TransactionItem(
-        id: item.id,
-        description: item.description,
-        amount: item.amount,
-        quantity: item.quantity,
-        categoryId: selected,
-        createdAt: item.createdAt,
-      );
-    });
-    try {
-      await widget.api.updateItem(
-        widget.transaction.id,
-        item.id,
-        TransactionItemInput(
-          description: item.description,
-          amount: item.amount,
-          quantity: item.quantity,
-          categoryId: selected,
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() => _items[index] = previous);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    }
   }
 
   @override
@@ -282,11 +208,11 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             if (_paymentMethod != null)
               _row('Payment Method', _paymentMethod!.label),
           ]),
-          if (_items.isNotEmpty) ...[
+          if (transaction.items.isNotEmpty) ...[
             const SizedBox(height: 12),
             _sectionTitle('Items'),
             const SizedBox(height: 8),
-            _infoCard(_items.map((item) => _itemRow(transaction, item)).toList()),
+            _infoCard(transaction.items.map((item) => _itemRow(transaction, item)).toList()),
           ],
         ],
       ),
@@ -365,59 +291,49 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
         ),
       );
 
+  // Read-only: an item's category is edited from the Edit Transaction page,
+  // not from here.
   Widget _itemRow(Transaction transaction, TransactionItem item) {
     final category = item.categoryId != null ? _categoriesById[item.categoryId] : null;
-    return InkWell(
-      onTap: _categories.isEmpty ? null : () => _editItemCategory(item),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.quantity > 1
-                        ? '${item.description} ×${item.quantity}'
-                        : item.description,
-                    style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.quantity > 1
+                      ? '${item.description} ×${item.quantity}'
+                      : item.description,
+                  style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  category != null ? category.label : 'Uncategorized',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: category != null
+                        ? const Color(0xFF2563EB)
+                        : const Color(0xFF9CA3AF),
                   ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        category != null ? category.label : 'Uncategorized',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: category != null
-                              ? const Color(0xFF2563EB)
-                              : const Color(0xFF9CA3AF),
-                        ),
-                      ),
-                      if (_categories.isNotEmpty) ...[
-                        const SizedBox(width: 2),
-                        const Icon(Icons.expand_more, size: 14, color: Color(0xFF9CA3AF)),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Text(
-              '${transaction.currency} ${_formatAmount(item.amount)}',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF111827),
-              ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${transaction.currency} ${_formatAmount(item.amount)}',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF111827),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

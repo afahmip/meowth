@@ -21,9 +21,15 @@ class _FormItem {
   final TextEditingController descCtrl;
   final TextEditingController amountCtrl;
   final TextEditingController qtyCtrl;
+  int? categoryId;
 
-  _FormItem({this.id, String description = '', double amount = 0, int quantity = 1})
-      : descCtrl = TextEditingController(text: description),
+  _FormItem({
+    this.id,
+    String description = '',
+    double amount = 0,
+    int quantity = 1,
+    this.categoryId,
+  })  : descCtrl = TextEditingController(text: description),
         amountCtrl = TextEditingController(
             text: amount == 0 ? '' : formatAmountForInput(amount, alwaysShowDecimals: true)),
         qtyCtrl = TextEditingController(text: quantity.toString());
@@ -96,7 +102,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       _date = DateTime.tryParse(t!.transactionDate!);
     }
     _items = (t?.items ?? [])
-        .map((i) => _FormItem(id: i.id, description: i.description, amount: i.amount, quantity: i.quantity))
+        .map((i) => _FormItem(
+              id: i.id,
+              description: i.description,
+              amount: i.amount,
+              quantity: i.quantity,
+              categoryId: i.categoryId,
+            ))
         .toList();
   }
 
@@ -158,6 +170,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             description: item.descCtrl.text.trim(),
             amount: parseAmount(item.amountCtrl.text.trim()) ?? 0,
             quantity: int.tryParse(item.qtyCtrl.text.trim()) ?? 1,
+            categoryId: item.categoryId,
           );
           if (item.id != null) {
             await widget.api.updateItem(txnId, item.id!, input);
@@ -182,6 +195,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                     description: item.descCtrl.text.trim(),
                     amount: parseAmount(item.amountCtrl.text.trim()) ?? 0,
                     quantity: int.tryParse(item.qtyCtrl.text.trim()) ?? 1,
+                    categoryId: item.categoryId,
                   ))
               .toList(),
         ));
@@ -419,35 +433,50 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (_pickedReceiptImage != null || networkSrc != null) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Stack(
-              children: [
-                _pickedReceiptImage != null
-                    ? Image.file(
-                        _pickedReceiptImage!,
-                        height: 160,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                      )
-                    : Image.network(
-                        networkSrc!,
-                        height: 160,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
-                if (_uploadingReceipt)
-                  Positioned.fill(
-                    child: Container(
-                      color: Colors.black38,
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+          GestureDetector(
+            onTap: () => showDialog(
+              context: context,
+              builder: (_) => Dialog(
+                backgroundColor: Colors.black,
+                insetPadding: const EdgeInsets.all(12),
+                child: InteractiveViewer(
+                  child: _pickedReceiptImage != null
+                      ? Image.file(_pickedReceiptImage!)
+                      : Image.network(networkSrc!,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                ),
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Stack(
+                children: [
+                  _pickedReceiptImage != null
+                      ? Image.file(
+                          _pickedReceiptImage!,
+                          height: 160,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        )
+                      : Image.network(
+                          networkSrc!,
+                          height: 160,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                  if (_uploadingReceipt)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black38,
+                        child: const Center(
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -577,16 +606,36 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: TextField(
-              controller: item.descCtrl,
-              style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: 'Item description',
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: item.descCtrl,
+                  style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: 'Item description',
+                  ),
+                ),
+                if (_categories.isNotEmpty)
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<int?>(
+                      value: _categories.any((c) => c.id == item.categoryId) ? item.categoryId : null,
+                      isDense: true,
+                      icon: const Icon(Icons.expand_more, size: 14, color: Color(0xFF9CA3AF)),
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
+                      items: [
+                        const DropdownMenuItem(value: null, child: Text('Uncategorized')),
+                        for (final c in _categories) DropdownMenuItem(value: c.id, child: Text(c.label)),
+                      ],
+                      onChanged: (v) => setState(() => item.categoryId = v),
+                    ),
+                  ),
+              ],
             ),
           ),
           SizedBox(
