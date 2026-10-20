@@ -86,7 +86,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     _merchantCtrl = TextEditingController(text: t?.merchant ?? '');
     _amountCtrl = TextEditingController(
         text: t != null ? formatAmountForInput(t.amount) : '');
-    _currency = (t?.currency ?? 'IDR').toUpperCase();
+    _currency = (t?.currency ?? 'AED').toUpperCase();
     _type = t?.type ?? 'expense';
     _spendingType = t?.spendingType ?? 'one_time';
     _importanceLevel = t?.importanceLevel ?? 3;

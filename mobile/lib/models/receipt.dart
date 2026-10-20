@@ -48,7 +48,7 @@ class ReceiptTransactionDraft {
       ReceiptTransactionDraft(
         merchant: j['merchant'] ?? '',
         amount: (j['amount'] as num?)?.toDouble() ?? 0,
-        currency: j['currency'] ?? 'USD',
+        currency: j['currency'] ?? 'AED',
         transactionDate: j['transaction_date'],
         type: j['type'] ?? 'expense',
         notes: j['notes'],

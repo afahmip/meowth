@@ -37,7 +37,7 @@ func (h *AccountHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Currency == "" {
-		input.Currency = "USD"
+		input.Currency = "AED"
 	}
 
 	id, err := h.store.Create(r.Context(), input)

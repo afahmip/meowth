@@ -105,7 +105,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		input.Source = "manual"
 	}
 	if input.Currency == "" {
-		input.Currency = "USD"
+		input.Currency = "AED"
 	}
 	if input.SpendingType == "" {
 		input.SpendingType = "one_time"

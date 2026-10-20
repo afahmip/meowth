@@ -67,7 +67,7 @@ class Transaction {
         source: j['source'] ?? '',
         merchant: j['merchant'],
         amount: (j['amount'] as num).toDouble(),
-        currency: j['currency'] ?? 'IDR',
+        currency: j['currency'] ?? 'AED',
         transactionDate: j['transaction_date'],
         categoryId: j['category_id'],
         type: j['type'] ?? 'expense',

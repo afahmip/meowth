@@ -258,7 +258,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no explanation
 
 Rules:
 - amount is the total amount paid
-- currency should be inferred from symbols or context (default to USD if unknown)
+- currency should be inferred from symbols or context (default to AED if unknown)
 - transaction_date should be the date on the receipt/email (default to today if not found). If the year isn't shown or is otherwise unclear, use today's year rather than guessing an older one
 - items should list individual line items if visible; omit if none
 - item quantity is the number of units of that item purchased, if shown (e.g. "2x", "3 @ $1.00"); default it to 1 if no quantity is indicated
