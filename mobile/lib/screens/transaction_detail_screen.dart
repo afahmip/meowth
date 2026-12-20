@@ -203,6 +203,8 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             if (transaction.createdByName != null)
               _row('Added by', transaction.createdByName!),
             _row('Currency', transaction.currency),
+            for (final a in transaction.otherAmounts)
+              _row('Also in ${a.currency}', formatAmountForInput(a.amount)),
             _row('Spending Type', transaction.spendingType == 'living_cost'
                 ? 'Living Cost'
                 : 'One-time'),

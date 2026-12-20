@@ -14,6 +14,7 @@ import '../services/session_manager.dart';
 import '../utils/currencies.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import '../widgets/other_amounts_editor.dart';
 import 'pending_receipts_screen.dart';
 
 enum _Stage { picking, analyzing, reviewing }
@@ -175,6 +176,7 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
           merchant: d.merchant,
           amount: d.amount,
           currency: d.currency,
+          otherAmounts: d.otherAmounts,
           transactionDate: d.transactionDate,
           type: d.type,
           spendingType: d.spendingType,
@@ -517,6 +519,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
   late final TextEditingController _merchantCtrl;
   late final TextEditingController _amountCtrl;
   late String _currency;
+  late List<TransactionAmount> _otherAmounts;
   late String _type;
   late int? _categoryId;
   late String _spendingType;
@@ -535,6 +538,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
     _merchantCtrl = TextEditingController(text: d.merchant);
     _amountCtrl = TextEditingController(text: formatAmountForInput(d.amount, alwaysShowDecimals: true));
     _currency = _normalizeCurrency(d.currency);
+    _otherAmounts = List.of(d.otherAmounts);
     _type = d.type;
     _categoryId = d.categoryId;
     _spendingType = d.spendingType;
@@ -558,6 +562,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
       merchant: _merchantCtrl.text.trim(),
       amount: parseAmount(_amountCtrl.text.trim()) ?? widget.draft.amount,
       currency: _currency,
+      otherAmounts: _otherAmounts,
       transactionDate: _date?.toIso8601String().substring(0, 10),
       type: _type,
       notes: widget.draft.notes,
@@ -672,6 +677,15 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          OtherAmountsEditor(
+            initial: _otherAmounts,
+            primaryCurrency: _currency,
+            onChanged: (amounts) {
+              _otherAmounts = amounts;
+              _emit();
+            },
           ),
           const SizedBox(height: 8),
           Row(

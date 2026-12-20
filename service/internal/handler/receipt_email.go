@@ -247,6 +247,9 @@ Return ONLY a JSON object with this exact structure (no markdown, no explanation
   "merchant": "store name",
   "amount": 0.00,
   "currency": "3-letter code",
+  "other_amounts": [
+    { "currency": "3-letter code", "amount": 0.00 }
+  ],
   "transaction_date": "YYYY-MM-DD",
   "type": "expense",
   "notes": "optional notes",
@@ -260,6 +263,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no explanation
 Rules:
 - amount is the total amount paid
 - currency should be inferred from symbols or context (default to AED if unknown)
+- other_amounts is only for an email that itself states the same total in more than one currency (e.g. a foreign purchase listing both the charged and the billed currency): put the currency actually paid in amount/currency, and list each additional currency's stated total here. Only copy amounts that are shown — never convert or estimate one yourself. Omit other_amounts (or use []) when only one currency appears, and never repeat the main currency in it
 - transaction_date should be the date on the receipt/email (default to today if not found). If the year isn't shown or is otherwise unclear, use today's year rather than guessing an older one
 - items should list individual line items if visible; omit if none
 - item quantity is the number of units of that item purchased, if shown (e.g. "2x", "3 @ $1.00"); default it to 1 if no quantity is indicated

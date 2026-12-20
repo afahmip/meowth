@@ -1,3 +1,5 @@
+import 'transaction.dart';
+
 class ReceiptItemDraft {
   final String description;
   final double amount;
@@ -23,6 +25,7 @@ class ReceiptTransactionDraft {
   final String merchant;
   final double amount;
   final String currency;
+  final List<TransactionAmount> otherAmounts;
   final String? transactionDate;
   final String type;
   final String? notes;
@@ -35,6 +38,7 @@ class ReceiptTransactionDraft {
     required this.merchant,
     required this.amount,
     required this.currency,
+    this.otherAmounts = const [],
     this.transactionDate,
     required this.type,
     this.notes,
@@ -49,6 +53,9 @@ class ReceiptTransactionDraft {
         merchant: j['merchant'] ?? '',
         amount: (j['amount'] as num?)?.toDouble() ?? 0,
         currency: j['currency'] ?? 'AED',
+        otherAmounts: (j['other_amounts'] as List? ?? [])
+            .map((e) => TransactionAmount.fromJson(e))
+            .toList(),
         transactionDate: j['transaction_date'],
         type: j['type'] ?? 'expense',
         notes: j['notes'],

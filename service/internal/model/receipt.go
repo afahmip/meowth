@@ -22,16 +22,17 @@ type AnalyzedReceiptEmail struct {
 }
 
 type ReceiptTransaction struct {
-	Merchant        string        `json:"merchant"`
-	Amount          float64       `json:"amount"`
-	Currency        string        `json:"currency"`
-	TransactionDate string        `json:"transaction_date"`
-	Type            string        `json:"type"`
-	Notes           string        `json:"notes,omitempty"`
-	CategoryID      *int64        `json:"category_id,omitempty"`
-	SpendingType    string        `json:"spending_type"`
-	ImportanceLevel int           `json:"importance_level"`
-	Items           []ReceiptItem `json:"items,omitempty"`
+	Merchant        string              `json:"merchant"`
+	Amount          float64             `json:"amount"`
+	Currency        string              `json:"currency"`
+	OtherAmounts    []TransactionAmount `json:"other_amounts,omitempty"`
+	TransactionDate string              `json:"transaction_date"`
+	Type            string              `json:"type"`
+	Notes           string              `json:"notes,omitempty"`
+	CategoryID      *int64              `json:"category_id,omitempty"`
+	SpendingType    string              `json:"spending_type"`
+	ImportanceLevel int                 `json:"importance_level"`
+	Items           []ReceiptItem       `json:"items,omitempty"`
 }
 
 type ReceiptItem struct {

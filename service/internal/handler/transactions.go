@@ -114,6 +114,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		input.ImportanceLevel = 3
 	}
 	input.ImportanceLevel = clampImportance(input.ImportanceLevel)
+	input.OtherAmounts = sanitizeOtherAmounts(input.OtherAmounts, input.Currency)
 
 	id, err := h.store.Create(r.Context(), input, currentUserID(r.Context()))
 	if err != nil {
@@ -134,6 +135,7 @@ func (h *TransactionHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if input.ImportanceLevel != 0 {
 		input.ImportanceLevel = clampImportance(input.ImportanceLevel)
 	}
+	input.OtherAmounts = sanitizeOtherAmounts(input.OtherAmounts, input.Currency)
 
 	found, err := h.store.Update(r.Context(), r.PathValue("id"), input)
 	if err != nil {

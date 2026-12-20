@@ -98,6 +98,7 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 			return nil, false, err
 		}
 		t.Items = []model.TransactionItem{}
+		t.OtherAmounts = []model.TransactionAmount{}
 		txns = append(txns, t)
 	}
 
@@ -110,6 +111,9 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 	}
 
 	if err := s.attachItems(ctx, txns); err != nil {
+		return nil, false, err
+	}
+	if err := s.attachOtherAmounts(ctx, txns); err != nil {
 		return nil, false, err
 	}
 	if err := s.attachAccounts(ctx, txns, accountStore); err != nil {
@@ -149,6 +153,38 @@ func (s *TransactionStore) attachItems(ctx context.Context, txns []model.Transac
 		}
 	}
 	return nil
+}
+
+func (s *TransactionStore) attachOtherAmounts(ctx context.Context, txns []model.Transaction) error {
+	ids := make([]string, len(txns))
+	idxMap := map[int64]int{}
+	for i, t := range txns {
+		ids[i] = intStr(t.ID)
+		idxMap[t.ID] = i
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT transaction_id, currency, amount
+		FROM transaction_amounts
+		WHERE transaction_id IN (`+strings.Join(ids, ",")+`) AND deleted_at IS NULL
+		ORDER BY id
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var txnID int64
+		var a model.TransactionAmount
+		if err := rows.Scan(&txnID, &a.Currency, &a.Amount); err != nil {
+			return err
+		}
+		if idx, ok := idxMap[txnID]; ok {
+			txns[idx].OtherAmounts = append(txns[idx].OtherAmounts, a)
+		}
+	}
+	return rows.Err()
 }
 
 // attachReceiptImages links each transaction back to the photo it was
@@ -256,6 +292,10 @@ func (s *TransactionStore) Create(ctx context.Context, input model.TransactionIn
 		}
 	}
 
+	if err := insertOtherAmounts(ctx, tx, txnID, input.OtherAmounts); err != nil {
+		return 0, err
+	}
+
 	return txnID, tx.Commit()
 }
 
@@ -263,8 +303,17 @@ func (s *TransactionStore) Create(ctx context.Context, input model.TransactionIn
 // COALESCE-preserving them like the other fields, because the mobile edit
 // form always sends whatever is currently selected (including none) — a
 // plain merge would make it impossible to ever clear either back to unset.
+// The other-currency amounts follow the same idea but keyed on presence:
+// when the request carries them (even as an empty list) they're replaced
+// wholesale, and when it doesn't they're left alone.
 func (s *TransactionStore) Update(ctx context.Context, id string, input model.TransactionInput) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE transactions
 		SET merchant = COALESCE(?, merchant),
 		    amount = CASE WHEN ? != 0 THEN ? ELSE amount END,
@@ -295,7 +344,36 @@ func (s *TransactionStore) Update(ctx context.Context, id string, input model.Tr
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n == 0 {
+		return false, nil
+	}
+
+	if input.OtherAmounts != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE transaction_amounts SET deleted_at = datetime('now')
+			WHERE transaction_id = ? AND deleted_at IS NULL`, id); err != nil {
+			return false, err
+		}
+		txnID, _ := strconv.ParseInt(id, 10, 64)
+		if err := insertOtherAmounts(ctx, tx, txnID, input.OtherAmounts); err != nil {
+			return false, err
+		}
+	}
+
+	return true, tx.Commit()
+}
+
+func insertOtherAmounts(ctx context.Context, tx *sql.Tx, txnID int64, amounts []model.TransactionAmount) error {
+	for _, a := range amounts {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO transaction_amounts (transaction_id, currency, amount)
+			VALUES (?, ?, ?)`,
+			txnID, a.Currency, a.Amount,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *TransactionStore) Exists(ctx context.Context, id string) (bool, error) {
@@ -362,7 +440,7 @@ func quantityOrDefault(q int) int {
 	return q
 }
 
-// Delete soft-deletes a transaction and its items: rows are kept and marked
+// Delete soft-deletes a transaction, its items and its other-currency amounts: rows are kept and marked
 // deleted_at instead of being removed, so they're recoverable and excluded
 // from reads (see List, Summary) rather than hard-deleted.
 func (s *TransactionStore) Delete(ctx context.Context, id string) (bool, error) {
@@ -385,6 +463,12 @@ func (s *TransactionStore) Delete(ctx context.Context, id string) (bool, error) 
 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE transaction_items SET deleted_at = datetime('now')
+		WHERE transaction_id = ? AND deleted_at IS NULL`, id); err != nil {
+		return false, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE transaction_amounts SET deleted_at = datetime('now')
 		WHERE transaction_id = ? AND deleted_at IS NULL`, id); err != nil {
 		return false, err
 	}

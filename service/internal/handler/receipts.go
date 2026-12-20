@@ -129,10 +129,12 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 // sanitizeReceiptTransaction defends against a malformed or creative Claude
 // response the same way for every field it's asked to classify: a
 // category_id naming a stale or hallucinated id is dropped, an
-// importance_level outside 1-5 is clamped, and a spending_type outside the
-// two known values falls back to "one_time" — never trust the model's output
-// to already satisfy the schema it was asked for.
+// importance_level outside 1-5 is clamped, a spending_type outside the
+// two known values falls back to "one_time", and other_amounts is cleaned up
+// (see sanitizeOtherAmounts) — never trust the model's output to already
+// satisfy the schema it was asked for.
 func sanitizeReceiptTransaction(t *model.ReceiptTransaction, validCategoryIDs map[int64]bool) {
+	t.OtherAmounts = sanitizeOtherAmounts(t.OtherAmounts, t.Currency)
 	if t.CategoryID != nil && !validCategoryIDs[*t.CategoryID] {
 		t.CategoryID = nil
 	}
@@ -310,6 +312,9 @@ Return ONLY a JSON array with this exact structure (no markdown, no explanation)
     "merchant": "store name",
     "amount": 0.00,
     "currency": "3-letter code",
+    "other_amounts": [
+      { "currency": "3-letter code", "amount": 0.00 }
+    ],
     "transaction_date": "YYYY-MM-DD",
     "type": "expense",
     "notes": "optional notes",
@@ -335,6 +340,7 @@ Rules:
 - If the image shows just one receipt, return an array with a single object
 - amount is the total amount paid per transaction
 - currency should be inferred from symbols or context (default to AED if unknown)
+- other_amounts is only for a receipt that itself prints the same total in more than one currency (e.g. "AED 50.00 / USD 13.61", or a card slip showing both the local and the billed currency): put the currency actually paid in amount/currency, and list each additional currency's printed total here. Only copy amounts that are shown — never convert or estimate one yourself. Omit other_amounts (or use []) when only one currency appears, and never repeat the main currency in it
 - transaction_date should be the date on the receipt (default to today if not found). If the year isn't shown or is otherwise unclear, use today's year rather than guessing an older one
 - items should list individual line items if visible; omit the items field if none are visible
 - item quantity is the number of units of that item purchased, if shown on the receipt (e.g. "2x", "3 @ $1.00"); default it to 1 if no quantity is indicated

@@ -13,6 +13,7 @@ import '../models/transaction.dart';
 import '../services/session_manager.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import '../widgets/other_amounts_editor.dart';
 
 // A row in the items editor. `id` is null for a row the user just added
 // that doesn't exist on the server yet, which is how submit tells "add"
@@ -63,6 +64,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   late final TextEditingController _merchantCtrl;
   late final TextEditingController _amountCtrl;
   late String _currency;
+  late List<TransactionAmount> _otherAmounts;
   late String _type;
   late String _spendingType;
   late int _importanceLevel;
@@ -104,6 +106,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     _amountCtrl = TextEditingController(
         text: t != null ? formatAmountForInput(t.amount) : '');
     _currency = (t?.currency ?? SessionManager.instance.preferredCurrency).toUpperCase();
+    _otherAmounts = List.of(t?.otherAmounts ?? const []);
     _type = t?.type ?? 'expense';
     _spendingType = t?.spendingType ?? 'one_time';
     _importanceLevel = t?.importanceLevel ?? 3;
@@ -162,6 +165,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             merchant: _merchantCtrl.text.trim(),
             amount: parseAmount(_amountCtrl.text.trim())!,
             currency: _currency,
+            otherAmounts: _otherAmounts,
             type: _type,
             spendingType: _spendingType,
             importanceLevel: _importanceLevel,
@@ -195,6 +199,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           merchant: _merchantCtrl.text.trim(),
           amount: parseAmount(_amountCtrl.text.trim())!,
           currency: _currency,
+          otherAmounts: _otherAmounts,
           type: _type,
           spendingType: _spendingType,
           importanceLevel: _importanceLevel,
@@ -326,6 +331,12 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            OtherAmountsEditor(
+              initial: _otherAmounts,
+              primaryCurrency: _currency,
+              onChanged: (amounts) => _otherAmounts = amounts,
             ),
             const SizedBox(height: 16),
             _label('Date'),
