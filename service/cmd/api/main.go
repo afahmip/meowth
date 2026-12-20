@@ -36,7 +36,7 @@ func main() {
 	accountStore := store.NewAccountStore(db)
 	categoryStore := store.NewCategoryStore(db)
 	paymentMethodStore := store.NewPaymentMethodStore(db)
-	userHandler := handler.NewUserHandler(userStore)
+	userHandler := handler.NewUserHandler(userStore, paymentMethodStore)
 	txnHandler := handler.NewTransactionHandler(store.NewTransactionStore(db), accountStore)
 	catHandler := handler.NewCategoryHandler(categoryStore)
 	pmHandler := handler.NewPaymentMethodHandler(paymentMethodStore)
@@ -53,6 +53,8 @@ func main() {
 	})
 
 	mux.HandleFunc("GET /users", userHandler.List)
+	mux.HandleFunc("GET /users/me", handler.RequireUser(userHandler.Me))
+	mux.HandleFunc("PUT /users/me/preferences", handler.RequireUser(userHandler.UpdatePreferences))
 
 	mux.HandleFunc("GET /accounts", accHandler.List)
 	mux.HandleFunc("POST /accounts", accHandler.Create)

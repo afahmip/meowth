@@ -27,7 +27,7 @@ class UserHeaderClient extends http.BaseClient {
     // kicked out by a response to the previous user's request.
     if (user != null &&
         response.statusCode == 401 &&
-        identical(session.currentUser.value, user)) {
+        session.currentUser.value?.id == user.id) {
       await session.logout();
     }
     return response;

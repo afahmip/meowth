@@ -10,6 +10,7 @@ import '../config.dart';
 import '../models/category.dart';
 import '../models/payment_method.dart';
 import '../models/transaction.dart';
+import '../services/session_manager.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
 
@@ -86,13 +87,23 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     }).catchError((_) {});
     _paymentMethodApi = PaymentMethodApi(AppConfig.baseUrl);
     _paymentMethodApi.list().then((methods) {
-      if (mounted) setState(() => _paymentMethods = methods);
+      if (!mounted) return;
+      setState(() {
+        _paymentMethods = methods;
+        // A new transaction starts out with the user's preferred payment
+        // method (when it still exists). An existing one keeps its own,
+        // including none.
+        final preferred = SessionManager.instance.preferredPaymentMethodId;
+        if (!_isEdit && preferred != null && methods.any((m) => m.id == preferred)) {
+          _paymentMethodId = preferred;
+        }
+      });
     }).catchError((_) {});
     _receiptApi = ReceiptApi(AppConfig.baseUrl);
     _merchantCtrl = TextEditingController(text: t?.merchant ?? '');
     _amountCtrl = TextEditingController(
         text: t != null ? formatAmountForInput(t.amount) : '');
-    _currency = (t?.currency ?? 'AED').toUpperCase();
+    _currency = (t?.currency ?? SessionManager.instance.preferredCurrency).toUpperCase();
     _type = t?.type ?? 'expense';
     _spendingType = t?.spendingType ?? 'one_time';
     _importanceLevel = t?.importanceLevel ?? 3;

@@ -67,14 +67,38 @@ func (s *PaymentMethodStore) Update(ctx context.Context, id, name, emoji, typ st
 // Delete soft-deletes a payment method: the row is kept and marked
 // deleted_at instead of removed. Transactions referencing it keep their
 // payment_method_id, and reads join with LEFT JOIN + COALESCE so they
-// degrade gracefully instead of erroring.
+// degrade gracefully instead of erroring. A user's preferred payment method
+// is only a default for new entries, so it is cleared rather than left
+// pointing at something that can no longer be picked.
 func (s *PaymentMethodStore) Delete(ctx context.Context, id string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE payment_methods SET deleted_at = datetime('now')
 		WHERE id = ? AND deleted_at IS NULL`, id)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n == 0 {
+		return false, nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE users SET preferred_payment_method_id = NULL
+		WHERE preferred_payment_method_id = ?`, id); err != nil {
+		return false, err
+	}
+
+	return true, tx.Commit()
+}
+
+func (s *PaymentMethodStore) Exists(ctx context.Context, id int64) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_methods WHERE id = ? AND deleted_at IS NULL`, id).Scan(&count)
+	return count > 0, err
 }

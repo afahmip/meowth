@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'api/user_api.dart';
 import 'api/user_header_client.dart';
 import 'config.dart';
 import 'models/user.dart';
@@ -18,6 +21,7 @@ void main() {
 Future<void> _start() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SessionManager.instance.load();
+  unawaited(SessionManager.instance.refresh(UserApi(AppConfig.baseUrl)));
   // Registered before runApp so no status/progress update from
   // background_downloader is missed — including one delivered because the
   // OS just relaunched the app to report an upload that finished while it

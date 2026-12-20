@@ -10,17 +10,17 @@ import '../models/category.dart';
 import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../services/receipt_upload_manager.dart';
+import '../services/session_manager.dart';
+import '../utils/currencies.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
 import 'pending_receipts_screen.dart';
 
 enum _Stage { picking, analyzing, reviewing }
 
-const _currencies = ['AED', 'IDR', 'SGD', 'THB', 'USD'];
-
 String _normalizeCurrency(String currency) {
   final upper = currency.toUpperCase();
-  return _currencies.contains(upper) ? upper : 'AED';
+  return supportedCurrencies.contains(upper) ? upper : defaultCurrency;
 }
 
 class ReceiptUploadScreen extends StatefulWidget {
@@ -150,10 +150,10 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
 
   void _addDraft() {
     setState(() {
-      _drafts.add(const ReceiptTransactionDraft(
+      _drafts.add(ReceiptTransactionDraft(
         merchant: '',
         amount: 0,
-        currency: 'AED',
+        currency: _normalizeCurrency(SessionManager.instance.preferredCurrency),
         type: 'expense',
       ));
       _draftKeys.add(UniqueKey());
@@ -660,7 +660,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
                   value: _currency,
                   isExpanded: true,
                   items: [
-                    for (final c in _currencies)
+                    for (final c in supportedCurrencies)
                       DropdownMenuItem(value: c, child: Text(c)),
                   ],
                   onChanged: (v) {
