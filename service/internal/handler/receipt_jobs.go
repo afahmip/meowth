@@ -56,7 +56,7 @@ func (h *ReceiptHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaType := extensionToMediaType(ext)
 
-	id, err := h.jobStore.Create(r.Context(), batchID, header.Filename, mediaType, imageBytes)
+	id, err := h.jobStore.Create(r.Context(), batchID, header.Filename, mediaType, imageBytes, currentUserID(r.Context()))
 	if err != nil {
 		log.Printf("create receipt job error: %v", err)
 		http.Error(w, "db error", http.StatusInternalServerError)
@@ -254,7 +254,7 @@ func (h *ReceiptHandler) processJob(ctx context.Context, id int64) {
 	}
 	filename := generateFilename(firstDate, firstMerchant, ext)
 
-	receiptID, err := h.store.Create(ctx, filename, minifyJSON(claudeResponse))
+	receiptID, err := h.store.Create(ctx, filename, minifyJSON(claudeResponse), job.CreatedBy)
 	if err != nil {
 		log.Printf("receipt job %d: db insert error: %v", id, err)
 		h.retryOrFail(ctx, job, err.Error())

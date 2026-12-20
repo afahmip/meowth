@@ -142,6 +142,7 @@ func (h *ReceiptEmailHandler) AnalyzeEmail(w http.ResponseWriter, r *http.Reques
 			Subject:        res.Subject,
 			BodyContent:    res.BodyContent,
 			ClaudeResponse: minifyJSON(res.ClaudeResponse),
+			CreatedBy:      currentUserID(r.Context()),
 		})
 		if err != nil {
 			log.Printf("email %s: db insert: %v", res.GmailMessageID, err)

@@ -23,6 +23,7 @@ type ReceiptEmailInput struct {
 	Subject        string
 	BodyContent    string
 	ClaudeResponse string
+	CreatedBy      int64
 }
 
 func (s *ReceiptEmailStore) FilterExistingIDs(ctx context.Context, gmailIDs []string) (map[string]bool, error) {
@@ -58,9 +59,9 @@ func (s *ReceiptEmailStore) FilterExistingIDs(ctx context.Context, gmailIDs []st
 
 func (s *ReceiptEmailStore) Create(ctx context.Context, input ReceiptEmailInput) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO analyzed_receipt_emails (gmail_message_id, subject, body_content, claude_response)
-		 VALUES (?, ?, ?, ?)`,
-		input.GmailMessageID, input.Subject, input.BodyContent, input.ClaudeResponse,
+		`INSERT INTO analyzed_receipt_emails (gmail_message_id, subject, body_content, claude_response, created_by)
+		 VALUES (?, ?, ?, ?, ?)`,
+		input.GmailMessageID, input.Subject, input.BodyContent, input.ClaudeResponse, input.CreatedBy,
 	)
 	if err != nil {
 		return 0, err

@@ -32,9 +32,11 @@ func main() {
 		seedIfEmpty(db)
 	}
 
+	userStore := store.NewUserStore(db)
 	accountStore := store.NewAccountStore(db)
 	categoryStore := store.NewCategoryStore(db)
 	paymentMethodStore := store.NewPaymentMethodStore(db)
+	userHandler := handler.NewUserHandler(userStore)
 	txnHandler := handler.NewTransactionHandler(store.NewTransactionStore(db), accountStore)
 	catHandler := handler.NewCategoryHandler(categoryStore)
 	pmHandler := handler.NewPaymentMethodHandler(paymentMethodStore)
@@ -49,6 +51,8 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
+
+	mux.HandleFunc("GET /users", userHandler.List)
 
 	mux.HandleFunc("GET /accounts", accHandler.List)
 	mux.HandleFunc("POST /accounts", accHandler.Create)
@@ -66,31 +70,31 @@ func main() {
 
 	mux.HandleFunc("GET /transactions", txnHandler.List)
 	mux.HandleFunc("GET /transactions/summary", txnHandler.Summary)
-	mux.HandleFunc("POST /transactions", txnHandler.Create)
+	mux.HandleFunc("POST /transactions", handler.RequireUser(txnHandler.Create))
 	mux.HandleFunc("PATCH /transactions/{id}", txnHandler.Update)
 	mux.HandleFunc("DELETE /transactions/{id}", txnHandler.Delete)
 	mux.HandleFunc("POST /transactions/{id}/items", txnHandler.AddItems)
 	mux.HandleFunc("PATCH /transactions/{id}/items/{item_id}", txnHandler.UpdateItem)
 	mux.HandleFunc("DELETE /transactions/{id}/items/{item_id}", txnHandler.DeleteItem)
-	mux.HandleFunc("POST /transactions/{id}/receipt", receiptHandler.UploadForTransaction)
+	mux.HandleFunc("POST /transactions/{id}/receipt", handler.RequireUser(receiptHandler.UploadForTransaction))
 
 	mux.HandleFunc("GET /receipts", receiptHandler.List)
 	mux.HandleFunc("GET /receipt-emails", receiptEmailHandler.List)
-	mux.HandleFunc("POST /receipts/analyze", http.TimeoutHandler(
+	mux.HandleFunc("POST /receipts/analyze", handler.RequireUser(http.TimeoutHandler(
 		http.HandlerFunc(receiptHandler.Analyze),
 		5*time.Minute,
 		"request timed out",
-	).ServeHTTP)
+	).ServeHTTP))
 	mux.HandleFunc("PATCH /receipts/{id}/transaction", receiptHandler.AssignTransaction)
 	mux.HandleFunc("DELETE /receipts/{id}", receiptHandler.Discard)
-	mux.HandleFunc("POST /receipts/jobs", receiptHandler.CreateJob)
+	mux.HandleFunc("POST /receipts/jobs", handler.RequireUser(receiptHandler.CreateJob))
 	mux.HandleFunc("GET /receipts/jobs", receiptHandler.ListJobs)
 	mux.HandleFunc("POST /receipts/jobs/{id}/retry", receiptHandler.RetryJob)
-	mux.HandleFunc("POST /receipts/analyze/email", http.TimeoutHandler(
+	mux.HandleFunc("POST /receipts/analyze/email", handler.RequireUser(http.TimeoutHandler(
 		http.HandlerFunc(receiptEmailHandler.AnalyzeEmail),
 		5*time.Minute,
 		"request timed out",
-	).ServeHTTP)
+	).ServeHTTP))
 	mux.HandleFunc("PATCH /receipt-emails/{id}/transaction", receiptEmailHandler.AssignTransaction)
 
 	port := os.Getenv("PORT")
@@ -98,5 +102,5 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	log.Fatal(http.ListenAndServe(":"+port, handler.WithUser(userStore, mux)))
 }

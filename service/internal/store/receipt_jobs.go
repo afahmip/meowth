@@ -25,10 +25,10 @@ func NewReceiptJobStore(db *sql.DB) *ReceiptJobStore {
 	return &ReceiptJobStore{db: db}
 }
 
-func (s *ReceiptJobStore) Create(ctx context.Context, batchID, filename, mediaType string, imageData []byte) (int64, error) {
+func (s *ReceiptJobStore) Create(ctx context.Context, batchID, filename, mediaType string, imageData []byte, createdBy int64) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO receipt_jobs (batch_id, filename, media_type, image_data) VALUES (?, ?, ?, ?)`,
-		batchID, filename, mediaType, imageData,
+		`INSERT INTO receipt_jobs (batch_id, filename, media_type, image_data, created_by) VALUES (?, ?, ?, ?, ?)`,
+		batchID, filename, mediaType, imageData, createdBy,
 	)
 	if err != nil {
 		return 0, err
@@ -40,10 +40,10 @@ func (s *ReceiptJobStore) Get(ctx context.Context, id int64) (*model.ReceiptJob,
 	var j model.ReceiptJob
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, batch_id, filename, media_type, image_data, status, attempts,
-		       last_error, analyzed_receipt_image_id, created_at, updated_at
+		       last_error, analyzed_receipt_image_id, created_by, created_at, updated_at
 		FROM receipt_jobs WHERE id = ?`, id,
 	).Scan(&j.ID, &j.BatchID, &j.Filename, &j.MediaType, &j.ImageData, &j.Status,
-		&j.Attempts, &j.LastError, &j.AnalyzedReceiptImageID, &j.CreatedAt, &j.UpdatedAt)
+		&j.Attempts, &j.LastError, &j.AnalyzedReceiptImageID, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

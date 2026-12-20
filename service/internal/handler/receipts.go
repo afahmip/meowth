@@ -108,7 +108,8 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 		firstMerchant = txns[0].Merchant
 	}
 	filename := generateFilename(firstDate, firstMerchant, ext)
-	receiptID, err := h.store.Create(r.Context(), filename, minifyJSON(claudeResponse))
+	userID := currentUserID(r.Context())
+	receiptID, err := h.store.Create(r.Context(), filename, minifyJSON(claudeResponse), &userID)
 	if err != nil {
 		log.Printf("db insert error: %v", err)
 		http.Error(w, "db error", http.StatusInternalServerError)
@@ -219,7 +220,8 @@ func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Req
 	mediaType := extensionToMediaType(ext)
 	filename := generateFilename("", "", ext)
 
-	receiptID, err := h.store.Create(r.Context(), filename, "[]")
+	userID := currentUserID(r.Context())
+	receiptID, err := h.store.Create(r.Context(), filename, "[]", &userID)
 	if err != nil {
 		log.Printf("db insert error: %v", err)
 		http.Error(w, "db error", http.StatusInternalServerError)

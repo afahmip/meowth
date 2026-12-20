@@ -57,6 +57,7 @@ type ReceiptJob struct {
 	LastError              *string
 	AnalyzedReceiptImageID *int64
 	Transactions           []ReceiptTransaction
+	CreatedBy              *int64
 	CreatedAt              string
 	UpdatedAt              string
 }

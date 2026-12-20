@@ -72,9 +72,11 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT t.id, t.source, t.merchant, t.amount, t.currency,
 		       t.transaction_date, t.category_id, t.type, t.spending_type, t.importance_level,
-		       t.payment_method_id, t.account_id, t.to_account_id, t.gmail_message_id, t.created_at
+		       t.payment_method_id, t.account_id, t.to_account_id, t.gmail_message_id,
+		       t.created_by, u.name, t.created_at
 		FROM transactions t
 		LEFT JOIN transaction_items ti ON ti.transaction_id = t.id AND ti.deleted_at IS NULL
+		LEFT JOIN users u ON u.id = t.created_by
 		`+where+`
 		ORDER BY t.transaction_date DESC, t.created_at DESC
 		LIMIT ? OFFSET ?
@@ -90,7 +92,8 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 		if err := rows.Scan(
 			&t.ID, &t.Source, &t.Merchant, &t.Amount, &t.Currency,
 			&t.TransactionDate, &t.CategoryID, &t.Type, &t.SpendingType, &t.ImportanceLevel,
-			&t.PaymentMethodID, &t.AccountID, &t.ToAccountID, &t.GmailMessageID, &t.CreatedAt,
+			&t.PaymentMethodID, &t.AccountID, &t.ToAccountID, &t.GmailMessageID,
+			&t.CreatedBy, &t.CreatedByName, &t.CreatedAt,
 		); err != nil {
 			return nil, false, err
 		}
@@ -224,7 +227,7 @@ func (s *TransactionStore) attachAccounts(ctx context.Context, txns []model.Tran
 	return nil
 }
 
-func (s *TransactionStore) Create(ctx context.Context, input model.TransactionInput) (int64, error) {
+func (s *TransactionStore) Create(ctx context.Context, input model.TransactionInput, createdBy int64) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -232,11 +235,11 @@ func (s *TransactionStore) Create(ctx context.Context, input model.TransactionIn
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO transactions (source, merchant, amount, currency, transaction_date, category_id, type, spending_type, importance_level, payment_method_id, account_id, to_account_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO transactions (source, merchant, amount, currency, transaction_date, category_id, type, spending_type, importance_level, payment_method_id, account_id, to_account_id, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		input.Source, input.Merchant, input.Amount, input.Currency,
 		input.TransactionDate, input.CategoryID, input.Type, input.SpendingType, input.ImportanceLevel,
-		input.PaymentMethodID, input.AccountID, input.ToAccountID,
+		input.PaymentMethodID, input.AccountID, input.ToAccountID, createdBy,
 	)
 	if err != nil {
 		return 0, err

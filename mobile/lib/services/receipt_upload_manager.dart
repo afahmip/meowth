@@ -8,8 +8,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/receipt_api.dart';
+import '../api/user_header_client.dart';
 import '../models/receipt_upload_task.dart';
 import 'receipt_upload_ledger.dart';
+import 'session_manager.dart';
 
 // Drives receipt image uploads through background_downloader so they keep
 // running (and are resumed by the OS) after the app is backgrounded or
@@ -91,9 +93,13 @@ class ReceiptUploadManager {
     required String batchId,
     required String filename,
   }) async {
+    // background_downloader does the HTTP itself, outside the app's zoned
+    // http client (see UserHeaderClient), so the user header goes on here.
+    final user = SessionManager.instance.currentUser.value;
     final task = UploadTask(
       taskId: taskId,
       url: '$_baseUrl/receipts/jobs',
+      headers: {if (user != null) userIdHeader: '${user.id}'},
       filename: filename,
       baseDirectory: BaseDirectory.applicationSupport,
       directory: _uploadsDirName,

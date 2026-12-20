@@ -11,6 +11,7 @@ import '../widgets/transaction_card.dart';
 import 'categories_screen.dart';
 import 'payment_methods_screen.dart';
 import 'pending_receipts_screen.dart';
+import 'profile_screen.dart';
 import 'receipt_upload_screen.dart';
 import 'summary_screen.dart';
 import 'transaction_detail_screen.dart';
@@ -278,6 +279,16 @@ class _HomeScreenState extends State<HomeScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const SummaryScreen()),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_outline, color: Color(0xFF111827)),
+            tooltip: 'Profile',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
               );
             },
           ),

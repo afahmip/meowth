@@ -40,6 +40,8 @@ class Transaction {
   final int? accountId;
   final int? toAccountId;
   final String? receiptImageUrl;
+  final int? createdBy;
+  final String? createdByName;
   final String createdAt;
   final List<TransactionItem> items;
 
@@ -58,6 +60,8 @@ class Transaction {
     this.accountId,
     this.toAccountId,
     this.receiptImageUrl,
+    this.createdBy,
+    this.createdByName,
     required this.createdAt,
     required this.items,
   });
@@ -77,6 +81,8 @@ class Transaction {
         accountId: j['account_id'],
         toAccountId: j['to_account_id'],
         receiptImageUrl: j['receipt_image_url'],
+        createdBy: j['created_by'],
+        createdByName: j['created_by_name'],
         createdAt: j['created_at'] ?? '',
         items: (j['items'] as List? ?? [])
             .map((e) => TransactionItem.fromJson(e))

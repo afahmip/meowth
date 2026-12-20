@@ -115,7 +115,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	input.ImportanceLevel = clampImportance(input.ImportanceLevel)
 
-	id, err := h.store.Create(r.Context(), input)
+	id, err := h.store.Create(r.Context(), input, currentUserID(r.Context()))
 	if err != nil {
 		http.Error(w, "db error", http.StatusInternalServerError)
 		return

@@ -145,8 +145,8 @@ func seedIfEmpty(db *sql.DB) {
 			toAccID = &id
 		}
 		res, err := db.Exec(`
-			INSERT INTO transactions (source, merchant, amount, currency, transaction_date, category_id, type, account_id, to_account_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO transactions (source, merchant, amount, currency, transaction_date, category_id, type, account_id, to_account_id, created_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM users WHERE name = 'Fahmi'))`,
 			t.source, t.merchant, t.amount, t.currency, t.date, catID, t.txnType, accID, toAccID,
 		)
 		if err != nil {

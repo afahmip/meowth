@@ -200,6 +200,8 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             if (transaction.transactionDate != null)
               _row('Date', transaction.transactionDate!),
             _row('Source', transaction.source),
+            if (transaction.createdByName != null)
+              _row('Added by', transaction.createdByName!),
             _row('Currency', transaction.currency),
             _row('Spending Type', transaction.spendingType == 'living_cost'
                 ? 'Living Cost'

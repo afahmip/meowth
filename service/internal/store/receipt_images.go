@@ -19,10 +19,12 @@ func NewReceiptImageStore(db *sql.DB) *ReceiptImageStore {
 	return &ReceiptImageStore{db: db}
 }
 
-func (s *ReceiptImageStore) Create(ctx context.Context, filename, claudeResponse string) (int64, error) {
+// createdBy is a pointer because the async pipeline hands it over from the
+// receipt job row, where the column is nullable.
+func (s *ReceiptImageStore) Create(ctx context.Context, filename, claudeResponse string, createdBy *int64) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO analyzed_receipt_images (filename, claude_response) VALUES (?, ?)`,
-		filename, claudeResponse,
+		`INSERT INTO analyzed_receipt_images (filename, claude_response, created_by) VALUES (?, ?, ?)`,
+		filename, claudeResponse, createdBy,
 	)
 	if err != nil {
 		return 0, err
