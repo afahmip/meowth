@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 import '../api/category_api.dart';
 import '../api/payment_method_api.dart';
 import '../api/receipt_api.dart';
@@ -13,7 +14,9 @@ import '../models/transaction.dart';
 import '../services/session_manager.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import '../utils/receipt_file.dart';
 import '../widgets/other_amounts_editor.dart';
+import '../widgets/pdf_receipt.dart';
 
 // A row in the items editor. `id` is null for a row the user just added
 // that doesn't exist on the server yet, which is how submit tells "add"
@@ -241,7 +244,26 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   Future<void> _pickAndUploadReceipt(ImageSource source) async {
     final picked = await _picker.pickImage(source: source, imageQuality: 85);
     if (picked == null) return;
-    final file = File(picked.path);
+    await _uploadReceiptFile(File(picked.path));
+  }
+
+  Future<void> _pickAndUploadPdf() async {
+    File? file;
+    try {
+      file = await pickPdfFile();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick a PDF: $e')),
+        );
+      }
+      return;
+    }
+    if (file == null) return;
+    await _uploadReceiptFile(file);
+  }
+
+  Future<void> _uploadReceiptFile(File file) async {
     setState(() {
       _pickedReceiptImage = file;
       _uploadingReceipt = true;
@@ -450,11 +472,29 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   Widget _receiptSection() {
     final networkUrl = widget.transaction?.receiptImageUrl;
     final networkSrc = networkUrl != null ? driveImageSrc(networkUrl) : null;
+    final picked = _pickedReceiptImage;
+    final pickedIsPdf = picked != null && isPdfName(picked.path);
+    final networkIsPdf =
+        picked == null && networkUrl != null && widget.transaction!.receiptIsPdf;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_pickedReceiptImage != null || networkSrc != null) ...[
+        if (pickedIsPdf || networkIsPdf) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              children: [
+                PdfReceiptBanner(
+                  label: pickedIsPdf ? p.basename(picked.path) : null,
+                  onTap: networkIsPdf ? () => openReceiptUrl(context, networkUrl) : null,
+                ),
+                if (_uploadingReceipt) _uploadingOverlay(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ] else if (picked != null || networkSrc != null) ...[
           GestureDetector(
             onTap: () => showDialog(
               context: context,
@@ -487,16 +527,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                         ),
-                  if (_uploadingReceipt)
-                    Positioned.fill(
-                      child: Container(
-                        color: Colors.black38,
-                        child: const Center(
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        ),
-                      ),
-                    ),
+                  if (_uploadingReceipt) _uploadingOverlay(),
                 ],
               ),
             ),
@@ -540,9 +571,34 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _uploadingReceipt ? null : _pickAndUploadPdf,
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+            label: const Text('Attach PDF'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF111827),
+              side: const BorderSide(color: Color(0xFFE5E7EB)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+        ),
       ],
     );
   }
+
+  Widget _uploadingOverlay() => Positioned.fill(
+        child: Container(
+          color: Colors.black38,
+          child: const Center(
+            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+          ),
+        ),
+      );
 
   Widget _categoryDropdown() {
     // Guards against passing a value DropdownButtonFormField doesn't have a

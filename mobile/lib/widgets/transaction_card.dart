@@ -3,6 +3,7 @@ import '../models/category.dart';
 import '../models/transaction.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import 'pdf_receipt.dart';
 import 'shimmer_placeholder.dart';
 
 class TransactionCard extends StatelessWidget {
@@ -140,18 +141,23 @@ class TransactionCard extends StatelessWidget {
     final imageSrc =
         transaction.receiptImageUrl != null ? driveImageSrc(transaction.receiptImageUrl!) : null;
 
-    final base = imageSrc != null
-        ? ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.network(
-              imageSrc,
-              width: 40,
-              height: 40,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _fallbackIcon(),
-            ),
-          )
-        : _fallbackIcon();
+    final Widget base;
+    if (transaction.receiptIsPdf && transaction.receiptImageUrl != null) {
+      base = const PdfThumbnail();
+    } else if (imageSrc != null) {
+      base = ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.network(
+          imageSrc,
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _fallbackIcon(),
+        ),
+      );
+    } else {
+      base = _fallbackIcon();
+    }
 
     if (emojis.isEmpty) {
       return SizedBox(width: 40, height: 40, child: base);

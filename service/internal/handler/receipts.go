@@ -27,7 +27,7 @@ import (
 )
 
 // claudeModel is used for every receipt/email analysis call. Classifying
-// spending_type and importance_level (see analyzeImageWithClaude) is a
+// spending_type and importance_level (see analyzeReceiptWithClaude) is a
 // heavier judgment call than the largely extractive OCR work this prompt
 // used to do, so this uses Sonnet rather than Haiku for better consistency.
 const claudeModel = anthropic.Model("claude-sonnet-5")
@@ -67,11 +67,11 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext == "" {
-		ext = ".jpg"
+	ext, mediaType, err := receiptFileType(header.Filename, imageBytes)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
-	mediaType := extensionToMediaType(ext)
 
 	categories, err := h.categoryStore.List(r.Context())
 	if err != nil {
@@ -84,7 +84,7 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 		validCategoryIDs[c.ID] = true
 	}
 
-	claudeResponse, err := analyzeImageWithClaude(r.Context(), imageBytes, mediaType, categories)
+	claudeResponse, err := analyzeReceiptWithClaude(r.Context(), imageBytes, mediaType, categories)
 	if err != nil {
 		log.Printf("claude analysis error: %v", err)
 		http.Error(w, "failed to analyze receipt: "+claudeErrorMessage(err), http.StatusBadGateway)
@@ -215,11 +215,11 @@ func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext == "" {
-		ext = ".jpg"
+	ext, mediaType, err := receiptFileType(header.Filename, imageBytes)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
-	mediaType := extensionToMediaType(ext)
 	filename := generateFilename("", "", ext)
 
 	userID := currentUserID(r.Context())
@@ -268,9 +268,9 @@ func claudeErrorMessage(err error) string {
 		case http.StatusTooManyRequests:
 			return "Claude API rate limit exceeded, please try again shortly"
 		case http.StatusRequestEntityTooLarge:
-			return "the image is too large for Claude API to process"
+			return "the file is too large for Claude API to process"
 		case http.StatusBadRequest:
-			return "Claude API rejected the image (" + string(apiErr.Type()) + ")"
+			return "Claude API rejected the file (" + string(apiErr.Type()) + ")"
 		case http.StatusServiceUnavailable, 529:
 			return "Claude API is temporarily overloaded, please try again shortly"
 		default:
@@ -282,9 +282,29 @@ func claudeErrorMessage(err error) string {
 	return err.Error()
 }
 
-func analyzeImageWithClaude(ctx context.Context, imageBytes []byte, mediaType string, categories []model.Category) (string, error) {
+// Output budgets for the receipt analysis call. A PDF is often a multi-page
+// statement or order history, whose JSON is far longer than a single
+// receipt photo's.
+const (
+	imageMaxTokens = 1024
+	pdfMaxTokens   = 4096
+)
+
+// analyzeReceiptWithClaude extracts the transactions from an uploaded
+// receipt. Images go to Claude as image blocks and PDFs (mediaType
+// application/pdf) as document blocks.
+func analyzeReceiptWithClaude(ctx context.Context, fileBytes []byte, mediaType string, categories []model.Category) (string, error) {
 	client := anthropic.NewClient()
-	encoded := base64.StdEncoding.EncodeToString(imageBytes)
+	encoded := base64.StdEncoding.EncodeToString(fileBytes)
+
+	var fileBlock anthropic.ContentBlockParamUnion
+	maxTokens := int64(imageMaxTokens)
+	if mediaType == pdfMediaType {
+		fileBlock = anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: encoded})
+		maxTokens = pdfMaxTokens
+	} else {
+		fileBlock = anthropic.NewImageBlockBase64(mediaType, encoded)
+	}
 
 	categoryInstruction := "Leave \"category_id\" null — no categories are available."
 	if len(categories) > 0 {
@@ -299,10 +319,10 @@ func analyzeImageWithClaude(ctx context.Context, imageBytes []byte, mediaType st
 	}
 
 	today := time.Now().Format("2006-01-02")
-	prompt := fmt.Sprintf(`Analyze this image and extract all transactions visible. The image may be a
-single receipt, or it may be something like an order-history list or a
-statement screenshot that covers several separate purchases — decide which
-one this is before extracting.
+	prompt := fmt.Sprintf(`Analyze this receipt (an image or a PDF document) and extract all transactions
+visible. It may be a single receipt, or it may be something like an
+order-history list or a statement that covers several separate purchases —
+decide which one this is before extracting.
 
 Today's date is %s.
 
@@ -331,13 +351,13 @@ Rules:
 - Return one object per distinct transaction, not one per line item: a single
   receipt from one checkout is one transaction even if it lists many
   products — list those products under "items" instead
-- Treat it as multiple transactions only when the image shows several
-  independent purchases or charges, each with its own merchant/order and
-  date — e.g. an Amazon order-history screenshot listing several orders, a
-  bank or card statement listing several charges, or a photo containing more
-  than one separate physical receipt. Return one object per such purchase,
-  using that purchase's own line items (if shown) under "items"
-- If the image shows just one receipt, return an array with a single object
+- Treat it as multiple transactions only when it shows several independent
+  purchases or charges, each with its own merchant/order and date — e.g. an
+  Amazon order-history screenshot listing several orders, a bank or card
+  statement listing several charges, or a photo or PDF containing more than
+  one separate receipt. Return one object per such purchase, using that
+  purchase's own line items (if shown) under "items"
+- If it shows just one receipt, return an array with a single object
 - amount is the total amount paid per transaction
 - currency should be inferred from symbols or context (default to AED if unknown)
 - other_amounts is only for a receipt that itself prints the same total in more than one currency (e.g. "AED 50.00 / USD 13.61", or a card slip showing both the local and the billed currency): put the currency actually paid in amount/currency, and list each additional currency's printed total here. Only copy amounts that are shown — never convert or estimate one yourself. Omit other_amounts (or use []) when only one currency appears, and never repeat the main currency in it
@@ -352,10 +372,10 @@ Rules:
 
 	msg, err := client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     claudeModel,
-		MaxTokens: 1024,
+		MaxTokens: maxTokens,
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(
-				anthropic.NewImageBlockBase64(mediaType, encoded),
+				fileBlock,
 				anthropic.NewTextBlock(prompt),
 			),
 		},
@@ -484,6 +504,8 @@ func slugify(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+const pdfMediaType = "application/pdf"
+
 func extensionToMediaType(ext string) string {
 	switch ext {
 	case ".jpg", ".jpeg":
@@ -494,7 +516,39 @@ func extensionToMediaType(ext string) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
+	case ".pdf":
+		return pdfMediaType
 	default:
 		return "image/jpeg"
 	}
+}
+
+// looksLikePDF reports whether data starts like a PDF. The spec lets the
+// "%PDF-" marker sit anywhere in the first 1024 bytes (some generators emit
+// a few bytes of junk first), so that's the window checked.
+func looksLikePDF(data []byte) bool {
+	head := data
+	if len(head) > 1024 {
+		head = head[:1024]
+	}
+	return bytes.Contains(head, []byte("%PDF-"))
+}
+
+// receiptFileType picks the file extension and media type for an uploaded
+// receipt. A PDF is recognised by content as well as by name, since a client
+// may send one without a ".pdf" extension; conversely a file named ".pdf"
+// that isn't one is an error, because Claude would reject it and a queued
+// job would then burn through its retries on a file that can never work.
+func receiptFileType(filename string, data []byte) (ext, mediaType string, err error) {
+	ext = strings.ToLower(filepath.Ext(filename))
+	if looksLikePDF(data) {
+		return ".pdf", pdfMediaType, nil
+	}
+	if ext == ".pdf" {
+		return "", "", errors.New("file is not a valid PDF")
+	}
+	if ext == "" {
+		ext = ".jpg"
+	}
+	return ext, extensionToMediaType(ext), nil
 }

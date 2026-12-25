@@ -74,6 +74,8 @@ class Transaction {
   final int? accountId;
   final int? toAccountId;
   final String? receiptImageUrl;
+  // True when the attached receipt is a PDF, which can't be drawn as an image.
+  final bool receiptIsPdf;
   final int? createdBy;
   final String? createdByName;
   final String createdAt;
@@ -95,6 +97,7 @@ class Transaction {
     this.accountId,
     this.toAccountId,
     this.receiptImageUrl,
+    this.receiptIsPdf = false,
     this.createdBy,
     this.createdByName,
     required this.createdAt,
@@ -119,6 +122,7 @@ class Transaction {
         accountId: j['account_id'],
         toAccountId: j['to_account_id'],
         receiptImageUrl: j['receipt_image_url'],
+        receiptIsPdf: j['receipt_is_pdf'] == true,
         createdBy: j['created_by'],
         createdByName: j['created_by_name'],
         createdAt: j['created_at'] ?? '',

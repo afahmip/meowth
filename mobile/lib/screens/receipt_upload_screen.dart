@@ -14,7 +14,9 @@ import '../services/session_manager.dart';
 import '../utils/currencies.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import '../utils/receipt_file.dart';
 import '../widgets/other_amounts_editor.dart';
+import '../widgets/pdf_receipt.dart';
 import 'pending_receipts_screen.dart';
 
 enum _Stage { picking, analyzing, reviewing }
@@ -31,12 +33,15 @@ class ReceiptUploadScreen extends StatefulWidget {
   final int? pendingReceiptId;
   final List<ReceiptTransactionDraft>? pendingDrafts;
   final String? pendingImageUrl;
+  // The pending receipt is a PDF, so pendingImageUrl can't be shown inline.
+  final bool pendingImageIsPdf;
 
   const ReceiptUploadScreen({
     super.key,
     this.pendingReceiptId,
     this.pendingDrafts,
     this.pendingImageUrl,
+    this.pendingImageIsPdf = false,
   });
 
   @override
@@ -111,6 +116,19 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
       _error = null;
       _queuedFiles.addAll(picked.map((x) => File(x.path)));
     });
+  }
+
+  Future<void> _pickPdfs() async {
+    try {
+      final picked = await pickPdfFiles();
+      if (picked.isEmpty) return;
+      setState(() {
+        _error = null;
+        _queuedFiles.addAll(picked);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not pick a PDF: $e');
+    }
   }
 
   void _removeQueued(int index) => setState(() => _queuedFiles.removeAt(index));
@@ -296,6 +314,22 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _submitting ? null : _pickPdfs,
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Choose PDF'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF111827),
+                      side: const BorderSide(color: Color(0xFFE5E7EB)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
                 if (_queuedFiles.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   SizedBox(
@@ -340,8 +374,8 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
                 size: 56, color: Color(0xFF9CA3AF)),
             const SizedBox(height: 16),
             const Text(
-              'Scan one or more receipts — they upload and get analyzed in '
-              'the background, even if you close the app',
+              'Scan or pick one or more receipts (photos or PDFs) — they upload '
+              'and get analyzed in the background, even if you close the app',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 15, color: Color(0xFF374151)),
             ),
@@ -365,7 +399,9 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: Image.file(_queuedFiles[i], fit: BoxFit.cover),
+            child: isPdfName(_queuedFiles[i].path)
+                ? const PdfThumbnail(size: null)
+                : Image.file(_queuedFiles[i], fit: BoxFit.cover),
           ),
           Positioned(
             top: 4,
@@ -391,7 +427,14 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
     return Column(
       children: [
         if (widget.pendingImageUrl != null)
-          _buildNetworkImagePreview(widget.pendingImageUrl!),
+          widget.pendingImageIsPdf
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: PdfReceiptBanner(
+                    onTap: () => openReceiptUrl(context, widget.pendingImageUrl!),
+                  ),
+                )
+              : _buildNetworkImagePreview(widget.pendingImageUrl!),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Align(

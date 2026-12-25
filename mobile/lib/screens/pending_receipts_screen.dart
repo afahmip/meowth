@@ -8,6 +8,8 @@ import '../models/receipt.dart';
 import '../models/receipt_upload_task.dart';
 import '../services/receipt_upload_manager.dart';
 import '../utils/number_format.dart';
+import '../utils/receipt_file.dart';
+import '../widgets/pdf_receipt.dart';
 import '../widgets/shimmer_placeholder.dart';
 import 'receipt_upload_screen.dart';
 
@@ -174,6 +176,7 @@ class _PendingReceiptsScreenState extends State<PendingReceiptsScreen> {
                           pendingReceiptId: item.id,
                           pendingDrafts: item.transactions,
                           pendingImageUrl: item.driveUrl,
+                          pendingImageIsPdf: isPdfName(item.filename),
                         ),
                       ),
                     );
@@ -309,6 +312,7 @@ class _UploadProgressCard extends StatelessWidget {
                 future: manager.fileFor(task),
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) return Container(color: const Color(0xFFF3F4F6));
+                  if (isPdfName(task.filename)) return const PdfThumbnail(size: null);
                   return Image.file(snapshot.data!, fit: BoxFit.cover);
                 },
               ),

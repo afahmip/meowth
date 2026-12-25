@@ -6,7 +6,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -50,11 +49,11 @@ func (h *ReceiptHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		batchID = uuid.NewString()
 	}
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext == "" {
-		ext = ".jpg"
+	_, mediaType, err := receiptFileType(header.Filename, imageBytes)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
-	mediaType := extensionToMediaType(ext)
 
 	id, err := h.jobStore.Create(r.Context(), batchID, header.Filename, mediaType, imageBytes, currentUserID(r.Context()))
 	if err != nil {
@@ -226,7 +225,7 @@ func (h *ReceiptHandler) processJob(ctx context.Context, id int64) {
 		validCategoryIDs[c.ID] = true
 	}
 
-	claudeResponse, err := analyzeImageWithClaude(ctx, job.ImageData, job.MediaType, categories)
+	claudeResponse, err := analyzeReceiptWithClaude(ctx, job.ImageData, job.MediaType, categories)
 	if err != nil {
 		log.Printf("receipt job %d: claude analysis error: %v", id, err)
 		h.retryOrFail(ctx, job, claudeErrorMessage(err))
@@ -248,8 +247,11 @@ func (h *ReceiptHandler) processJob(ctx context.Context, id int64) {
 		firstDate = txns[0].TransactionDate
 		firstMerchant = txns[0].Merchant
 	}
-	ext := strings.ToLower(filepath.Ext(job.Filename))
-	if ext == "" {
+	// CreateJob already validated the file, so an error is not expected here;
+	// default to .jpg like the rest of the upload paths rather than failing
+	// a job over just the filename.
+	ext, _, err := receiptFileType(job.Filename, job.ImageData)
+	if err != nil {
 		ext = ".jpg"
 	}
 	filename := generateFilename(firstDate, firstMerchant, ext)

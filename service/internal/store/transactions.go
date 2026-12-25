@@ -200,7 +200,7 @@ func (s *TransactionStore) attachReceiptImages(ctx context.Context, txns []model
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT rit.transaction_id, ari.drive_url
+		SELECT rit.transaction_id, ari.drive_url, ari.filename
 		FROM receipt_image_transactions rit
 		JOIN analyzed_receipt_images ari ON ari.id = rit.receipt_image_id
 		WHERE rit.transaction_id IN (`+strings.Join(ids, ",")+`) AND ari.drive_url IS NOT NULL
@@ -210,19 +210,29 @@ func (s *TransactionStore) attachReceiptImages(ctx context.Context, txns []model
 	}
 	defer rows.Close()
 
-	urls := map[int64]string{}
+	type receiptRef struct {
+		url   string
+		isPDF bool
+	}
+	refs := map[int64]receiptRef{}
 	for rows.Next() {
 		var txnID int64
-		var url string
-		if err := rows.Scan(&txnID, &url); err != nil {
+		var url, filename string
+		if err := rows.Scan(&txnID, &url, &filename); err != nil {
 			return err
 		}
-		urls[txnID] = url
+		// Uploaded filenames are generated server-side with an extension
+		// matching the detected file type (see receiptFileType), so ".pdf"
+		// reliably marks a PDF receipt — which the Drive image URL can't
+		// render, so clients show a placeholder and link out instead.
+		refs[txnID] = receiptRef{url: url, isPDF: strings.HasSuffix(strings.ToLower(filename), ".pdf")}
 	}
 
 	for i := range txns {
-		if url, ok := urls[txns[i].ID]; ok {
+		if ref, ok := refs[txns[i].ID]; ok {
+			url := ref.url
 			txns[i].ReceiptImageURL = &url
+			txns[i].ReceiptIsPDF = ref.isPDF
 		}
 	}
 	return nil

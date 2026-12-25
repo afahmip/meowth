@@ -37,6 +37,7 @@ type Transaction struct {
 	ToAccount       *Account            `json:"to_account,omitempty"`
 	GmailMessageID  *string             `json:"gmail_message_id,omitempty"`
 	ReceiptImageURL *string             `json:"receipt_image_url,omitempty"`
+	ReceiptIsPDF    bool                `json:"receipt_is_pdf,omitempty"`
 	CreatedBy       *int64              `json:"created_by"`
 	CreatedByName   *string             `json:"created_by_name"`
 	CreatedAt       string              `json:"created_at"`

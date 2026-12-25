@@ -64,10 +64,11 @@ class ReceiptUploadManager {
     }
   }
 
-  // Copies [file] into the app's persistent support directory (image_picker's
-  // temp path isn't guaranteed to survive until a queued upload actually
-  // runs, especially if it's retried later on a network reconnect), records
-  // a queued ledger entry, and enqueues the background upload task.
+  // Copies [file] (a photo or a PDF) into the app's persistent support
+  // directory (the picker's temp path isn't guaranteed to survive until a
+  // queued upload actually runs, especially if it's retried later on a
+  // network reconnect), records a queued ledger entry, and enqueues the
+  // background upload task.
   Future<String> enqueueFile(File file, {required String batchId}) async {
     final localId = _uuid.v4();
     final ext = p.extension(file.path).isEmpty ? '.jpg' : p.extension(file.path);
@@ -210,6 +211,8 @@ class ReceiptUploadManager {
         return 'image/gif';
       case '.webp':
         return 'image/webp';
+      case '.pdf':
+        return 'application/pdf';
       default:
         return 'image/jpeg';
     }

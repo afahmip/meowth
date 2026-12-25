@@ -8,6 +8,8 @@ import '../models/payment_method.dart';
 import '../models/transaction.dart';
 import '../utils/drive_image.dart';
 import '../utils/number_format.dart';
+import '../utils/receipt_file.dart';
+import '../widgets/pdf_receipt.dart';
 import 'transaction_form_screen.dart';
 
 class TransactionDetailScreen extends StatefulWidget {
@@ -224,6 +226,9 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
   }
 
   Widget _buildReceiptImage(BuildContext context, String driveUrl) {
+    if (widget.transaction.receiptIsPdf) {
+      return PdfReceiptBanner(onTap: () => openReceiptUrl(context, driveUrl));
+    }
     final src = driveImageSrc(driveUrl);
     if (src == null) return const SizedBox.shrink();
     return GestureDetector(
