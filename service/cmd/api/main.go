@@ -43,6 +43,7 @@ func main() {
 	accHandler := handler.NewAccountHandler(accountStore)
 	receiptHandler := handler.NewReceiptHandler(store.NewReceiptImageStore(db), categoryStore, store.NewReceiptJobStore(db))
 	receiptEmailHandler := handler.NewReceiptEmailHandler(store.NewReceiptEmailStore(db))
+	budgetPlanHandler := handler.NewBudgetPlanHandler(store.NewBudgetPlanStore(db))
 
 	receiptHandler.StartWorkers(context.Background())
 
@@ -69,6 +70,12 @@ func main() {
 	mux.HandleFunc("POST /payment-methods", pmHandler.Create)
 	mux.HandleFunc("PATCH /payment-methods/{id}", pmHandler.Update)
 	mux.HandleFunc("DELETE /payment-methods/{id}", pmHandler.Delete)
+
+	mux.HandleFunc("GET /budget-plans", budgetPlanHandler.List)
+	mux.HandleFunc("GET /budget-plans/{id}", budgetPlanHandler.Get)
+	mux.HandleFunc("POST /budget-plans", handler.RequireUser(budgetPlanHandler.Create))
+	mux.HandleFunc("PUT /budget-plans/{id}", budgetPlanHandler.Update)
+	mux.HandleFunc("DELETE /budget-plans/{id}", budgetPlanHandler.Delete)
 
 	mux.HandleFunc("GET /transactions", txnHandler.List)
 	mux.HandleFunc("GET /transactions/summary", txnHandler.Summary)

@@ -33,6 +33,12 @@ String formatAmountForInput(double amount, {bool alwaysShowDecimals = false}) {
   return '${addThousandsSeparators(raw.substring(0, dotIndex))}${raw.substring(dotIndex)}';
 }
 
+// An amount for reading, with its currency: "JPY 85,000" or "AED 12.50" —
+// whole amounts show no decimals, fractional ones show two, and zero shows
+// as "0" rather than the empty string formatAmountForInput gives for it.
+String formatMoney(String currency, double amount) =>
+    '$currency ${amount == 0 ? '0' : formatAmountForInput(amount)}';
+
 // Auto-inserts thousands separators as digits are typed (e.g. typing
 // "1000000" on the numeric keypad shows "1,000,000") so entering a large
 // amount with commas doesn't depend on the keypad having a comma key.

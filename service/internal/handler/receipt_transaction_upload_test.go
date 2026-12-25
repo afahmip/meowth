@@ -9,14 +9,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
-	"github.com/afahmip/meowth/internal/migrate"
 	"github.com/afahmip/meowth/internal/model"
 	"github.com/afahmip/meowth/internal/store"
-	_ "modernc.org/sqlite"
 )
 
 // uploadFixture is a real (temporary) database behind the real handler and
@@ -40,13 +37,7 @@ func newUploadFixture(t *testing.T, reply claudeReply) *uploadFixture {
 	t.Helper()
 	f := &uploadFixture{t: t}
 
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	migrate.Run(db)
+	db := openTestDB(t)
 	f.db = db
 
 	claude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +64,7 @@ func newUploadFixture(t *testing.T, reply claudeReply) *uploadFixture {
 	f.server = WithUser(store.NewUserStore(db), mux)
 
 	merchant := "Cafe"
+	var err error
 	f.txnID, err = store.NewTransactionStore(db).Create(context.Background(), model.TransactionInput{
 		Source: "manual", Merchant: &merchant, Amount: 42.5, Currency: "AED", Type: "expense",
 		SpendingType: "one_time", ImportanceLevel: 3,
