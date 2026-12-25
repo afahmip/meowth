@@ -15,32 +15,7 @@ import 'package:meowth/widgets/pdf_receipt.dart';
 import 'package:meowth/widgets/transaction_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Stands in for the platform document picker, handing back whatever paths
-// the test queues up.
-class _FakeFileSelector extends FileSelectorPlatform {
-  List<String> paths = [];
-  List<XTypeGroup>? lastTypeGroups;
-
-  @override
-  Future<XFile?> openFile({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async {
-    lastTypeGroups = acceptedTypeGroups;
-    return paths.isEmpty ? null : XFile(paths.first);
-  }
-
-  @override
-  Future<List<XFile>> openFiles({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async {
-    lastTypeGroups = acceptedTypeGroups;
-    return [for (final p in paths) XFile(p)];
-  }
-}
+import 'support/fake_file_selector.dart';
 
 Transaction _transaction({bool pdf = false, bool withReceipt = true}) => Transaction.fromJson({
       'id': 1,
@@ -65,11 +40,11 @@ Future<void> _pumpWithClient(WidgetTester tester, Widget home) {
 }
 
 void main() {
-  late _FakeFileSelector picker;
+  late FakeFileSelector picker;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    picker = _FakeFileSelector();
+    picker = FakeFileSelector();
     FileSelectorPlatform.instance = picker;
   });
 

@@ -130,3 +130,14 @@ func (s *ReceiptImageStore) Delete(ctx context.Context, id int64) (bool, error) 
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
+
+// TransactionExists reports whether a (non-deleted) transaction with this id
+// exists, so a receipt isn't attached to — or analyzed for — a transaction
+// that isn't there.
+func (s *ReceiptImageStore) TransactionExists(ctx context.Context, id int64) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM transactions WHERE id = ? AND deleted_at IS NULL`, id,
+	).Scan(&count)
+	return count > 0, err
+}

@@ -68,6 +68,30 @@ class ReceiptTransactionDraft {
       );
 }
 
+// What attaching a receipt to an existing transaction came back with. When
+// the upload asked for the receipt to be read, [transactions] holds every
+// purchase found on it (a statement can list several) — or, if reading it
+// failed after the file was attached, [error] says why.
+class ReceiptAnalysis {
+  final int receiptId;
+  final List<ReceiptTransactionDraft> transactions;
+  final String? error;
+
+  const ReceiptAnalysis({
+    required this.receiptId,
+    this.transactions = const [],
+    this.error,
+  });
+
+  factory ReceiptAnalysis.fromJson(Map<String, dynamic> j) => ReceiptAnalysis(
+        receiptId: j['id'],
+        transactions: (j['transactions'] as List? ?? [])
+            .map((e) => ReceiptTransactionDraft.fromJson(e))
+            .toList(),
+        error: j['analysis_error'],
+      );
+}
+
 // One entry from GET /receipts/jobs?batch_id=... — the async upload+analyze
 // job behind a single uploaded image (see ReceiptUploadManager). Once
 // status is "done", the resulting receipt already shows up via the regular

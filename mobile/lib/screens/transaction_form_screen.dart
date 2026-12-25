@@ -10,6 +10,7 @@ import '../api/transaction_api.dart';
 import '../config.dart';
 import '../models/category.dart';
 import '../models/payment_method.dart';
+import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../services/session_manager.dart';
 import '../utils/drive_image.dart';
@@ -17,6 +18,7 @@ import '../utils/number_format.dart';
 import '../utils/receipt_file.dart';
 import '../widgets/other_amounts_editor.dart';
 import '../widgets/pdf_receipt.dart';
+import '../widgets/receipt_items_sheet.dart';
 
 // A row in the items editor. `id` is null for a row the user just added
 // that doesn't exist on the server yet, which is how submit tells "add"
@@ -64,6 +66,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   final _picker = ImagePicker();
   File? _pickedReceiptImage;
   bool _uploadingReceipt = false;
+  // Whether attaching a receipt also has the server read it, to offer to fill
+  // in this transaction's items from it.
+  bool _readItems = true;
   late final TextEditingController _merchantCtrl;
   late final TextEditingController _amountCtrl;
   late String _currency;
@@ -268,8 +273,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       _pickedReceiptImage = file;
       _uploadingReceipt = true;
     });
+    final analyze = _readItems;
+    ReceiptAnalysis? analysis;
     try {
-      await _receiptApi.uploadReceipt(widget.transaction!.id, file);
+      analysis = await _receiptApi.uploadReceipt(widget.transaction!.id, file, analyze: analyze);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -278,6 +285,69 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       }
     } finally {
       if (mounted) setState(() => _uploadingReceipt = false);
+    }
+    if (analysis != null && analyze && mounted) await _reviewAnalysis(analysis);
+  }
+
+  // The receipt is attached by now; this is about its items. Anything that
+  // stops the analysis from yielding some says so rather than failing
+  // silently, and the user is only asked to choose when there's something to
+  // choose.
+  Future<void> _reviewAnalysis(ReceiptAnalysis analysis) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (analysis.error != null) {
+      messenger.showSnackBar(SnackBar(
+        content: Text("Receipt attached, but its items couldn't be read: ${analysis.error}"),
+      ));
+      return;
+    }
+    final candidates = analysis.transactions.where((t) => t.items.isNotEmpty).toList();
+    if (candidates.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Receipt attached. No line items were found on it.'),
+      ));
+      return;
+    }
+
+    final choice = await showReceiptItemsSheet(
+      context,
+      candidates: candidates,
+      transactionAmount: parseAmount(_amountCtrl.text) ?? widget.transaction!.amount,
+      transactionCurrency: _currency,
+      hasExistingItems: _items.any((i) => i.descCtrl.text.trim().isNotEmpty),
+    );
+    if (choice == null || !mounted) return;
+
+    _applyReceiptItems(choice);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('Items updated from the receipt — save to keep the changes.'),
+    ));
+  }
+
+  // Stages the receipt's items in the form like any other edit — nothing is
+  // written until the user saves, so they can still tweak or back out.
+  // Replacing marks the existing rows for deletion on save.
+  void _applyReceiptItems(ReceiptItemsChoice choice) {
+    final replaced = <_FormItem>[];
+    setState(() {
+      if (choice.replace) {
+        for (final item in _items) {
+          if (item.id != null) _removedItemIds.add(item.id!);
+        }
+        replaced.addAll(_items);
+        _items.clear();
+      }
+      for (final d in choice.items) {
+        _items.add(_FormItem(
+          description: d.description,
+          amount: d.amount,
+          quantity: d.quantity,
+          categoryId: d.categoryId,
+        ));
+      }
+    });
+    for (final item in replaced) {
+      item.dispose();
     }
   }
 
@@ -534,6 +604,21 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           ),
           const SizedBox(height: 8),
         ],
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          activeThumbColor: Colors.white,
+          activeTrackColor: const Color(0xFF111827),
+          title: const Text('Read items from the receipt',
+              style: TextStyle(fontSize: 14, color: Color(0xFF111827))),
+          subtitle: const Text(
+            'Offers to fill in this transaction\'s items from the receipt',
+            style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+          ),
+          value: _readItems,
+          onChanged: _uploadingReceipt ? null : (v) => setState(() => _readItems = v),
+        ),
+        const SizedBox(height: 4),
         Row(
           children: [
             Expanded(
@@ -594,8 +679,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   Widget _uploadingOverlay() => Positioned.fill(
         child: Container(
           color: Colors.black38,
-          child: const Center(
-            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                if (_readItems) ...[
+                  const SizedBox(height: 8),
+                  const Text('Reading receipt…',
+                      style: TextStyle(fontSize: 12, color: Colors.white)),
+                ],
+              ],
+            ),
           ),
         ),
       );

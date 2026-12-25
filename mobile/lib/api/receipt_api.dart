@@ -49,19 +49,23 @@ class ReceiptApi {
     return data.map((e) => ReceiptListItem.fromJson(e)).toList();
   }
 
-  // Attaches a photo directly to an already-saved transaction, skipping the
-  // scan-and-review flow entirely (the transaction's fields are already
-  // known, so there's nothing to extract or confirm).
-  Future<void> uploadReceipt(int transactionId, File image) async {
+  // Attaches a photo or PDF directly to an already-saved transaction,
+  // skipping the scan-and-review flow (the transaction's fields are already
+  // known, so there's nothing to confirm). With [analyze] the server also
+  // reads the receipt — which takes a while — and the result carries what it
+  // found, so the caller can offer to fill in the transaction's items.
+  Future<ReceiptAnalysis> uploadReceipt(int transactionId, File image, {bool analyze = false}) async {
     final request = http.MultipartRequest(
       'POST',
       Uri.parse('$baseUrl/transactions/$transactionId/receipt'),
-    )..files.add(await http.MultipartFile.fromPath('image', image.path));
-    final streamed = await request.send();
-    if (streamed.statusCode != 201) {
-      final body = await streamed.stream.bytesToString();
-      throw Exception(body.isNotEmpty ? body.trim() : 'Failed to upload receipt');
+    )
+      ..fields['analyze'] = analyze ? 'true' : 'false'
+      ..files.add(await http.MultipartFile.fromPath('image', image.path));
+    final res = await http.Response.fromStream(await request.send());
+    if (res.statusCode != 201) {
+      throw Exception(res.body.isNotEmpty ? res.body.trim() : 'Failed to upload receipt');
     }
+    return ReceiptAnalysis.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   Future<void> discard(int id) async {

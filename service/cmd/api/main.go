@@ -78,7 +78,13 @@ func main() {
 	mux.HandleFunc("POST /transactions/{id}/items", txnHandler.AddItems)
 	mux.HandleFunc("PATCH /transactions/{id}/items/{item_id}", txnHandler.UpdateItem)
 	mux.HandleFunc("DELETE /transactions/{id}/items/{item_id}", txnHandler.DeleteItem)
-	mux.HandleFunc("POST /transactions/{id}/receipt", handler.RequireUser(receiptHandler.UploadForTransaction))
+	// Can run a Claude analysis when asked (analyze=true), so it gets the same
+	// generous timeout as the other analyze routes.
+	mux.HandleFunc("POST /transactions/{id}/receipt", handler.RequireUser(http.TimeoutHandler(
+		http.HandlerFunc(receiptHandler.UploadForTransaction),
+		5*time.Minute,
+		"request timed out",
+	).ServeHTTP))
 
 	mux.HandleFunc("GET /receipts", receiptHandler.List)
 	mux.HandleFunc("GET /receipt-emails", receiptEmailHandler.List)

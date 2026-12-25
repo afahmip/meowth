@@ -187,10 +187,17 @@ func (h *ReceiptHandler) AssignTransaction(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// UploadForTransaction attaches a receipt photo directly to an existing
-// transaction — unlike Analyze, it skips Claude extraction entirely since
+// UploadForTransaction attaches a receipt (photo or PDF) directly to an
+// existing transaction. By default it skips Claude extraction entirely since
 // the transaction's fields are already known (the user is editing them by
-// hand), so all it needs to do is store the image and upload it to Drive.
+// hand), so all it needs to do is store the file and upload it to Drive.
+//
+// With the form field analyze=true it also reads the receipt, so a client can
+// offer to fill in the transaction's items from it: the response then carries
+// "transactions" (every purchase found on the receipt, same shape as
+// Analyze). The receipt is attached either way — if reading it fails, the
+// response says why in "analysis_error" instead of failing the whole upload,
+// so the user doesn't lose the attachment to a flaky analysis.
 func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Request) {
 	txnID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -220,10 +227,37 @@ func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Req
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	filename := generateFilename("", "", ext)
+
+	// Checked up front so a bad id doesn't cost a Claude call (or leave a
+	// receipt linked to nothing).
+	exists, err := h.store.TransactionExists(r.Context(), txnID)
+	if err != nil {
+		log.Printf("check transaction error: %v", err)
+		http.Error(w, "db error", http.StatusInternalServerError)
+		return
+	}
+	if !exists {
+		http.Error(w, "transaction not found", http.StatusNotFound)
+		return
+	}
+
+	analyze := r.FormValue("analyze") == "true"
+	claudeResponse := "[]"
+	txns := []model.ReceiptTransaction{}
+	var analysisError string
+	if analyze {
+		claudeResponse, txns, analysisError = h.analyzeUpload(r.Context(), imageBytes, mediaType)
+	}
+
+	var firstDate, firstMerchant string
+	if len(txns) > 0 {
+		firstDate = txns[0].TransactionDate
+		firstMerchant = txns[0].Merchant
+	}
+	filename := generateFilename(firstDate, firstMerchant, ext)
 
 	userID := currentUserID(r.Context())
-	receiptID, err := h.store.Create(r.Context(), filename, "[]", &userID)
+	receiptID, err := h.store.Create(r.Context(), filename, minifyJSON(claudeResponse), &userID)
 	if err != nil {
 		log.Printf("db insert error: %v", err)
 		http.Error(w, "db error", http.StatusInternalServerError)
@@ -237,9 +271,52 @@ func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Req
 
 	go h.uploadToDrive(receiptID, filename, imageBytes, mediaType)
 
+	resp := map[string]any{"id": receiptID}
+	if analyze {
+		resp["transactions"] = txns
+		if analysisError != "" {
+			resp["analysis_error"] = analysisError
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]any{"id": receiptID})
+	json.NewEncoder(w).Encode(resp)
+}
+
+// analyzeUpload reads a receipt with Claude for callers that can carry on
+// without the result. It returns the raw JSON Claude produced (kept on the
+// receipt row), the cleaned-up transactions, and — when anything went wrong —
+// a message that's safe to show the client, in which case the other two are
+// empty. The details are logged here.
+func (h *ReceiptHandler) analyzeUpload(ctx context.Context, data []byte, mediaType string) (string, []model.ReceiptTransaction, string) {
+	categories, err := h.categoryStore.List(ctx)
+	if err != nil {
+		log.Printf("analyze upload: list categories error: %v", err)
+		return "[]", []model.ReceiptTransaction{}, "could not load categories"
+	}
+	validCategoryIDs := make(map[int64]bool, len(categories))
+	for _, c := range categories {
+		validCategoryIDs[c.ID] = true
+	}
+
+	claudeResponse, err := analyzeReceiptWithClaude(ctx, data, mediaType, categories)
+	if err != nil {
+		log.Printf("analyze upload: claude analysis error: %v", err)
+		return "[]", []model.ReceiptTransaction{}, claudeErrorMessage(err)
+	}
+
+	var txns []model.ReceiptTransaction
+	if err := json.Unmarshal([]byte(claudeResponse), &txns); err != nil {
+		log.Printf("analyze upload: claude response unmarshal error: %v (response: %s)", err, claudeResponse)
+		return "[]", []model.ReceiptTransaction{}, "claude returned a response that could not be parsed as JSON"
+	}
+	if txns == nil {
+		txns = []model.ReceiptTransaction{}
+	}
+	for i := range txns {
+		sanitizeReceiptTransaction(&txns[i], validCategoryIDs)
+	}
+	return claudeResponse, txns, ""
 }
 
 func (h *ReceiptHandler) Discard(w http.ResponseWriter, r *http.Request) {
