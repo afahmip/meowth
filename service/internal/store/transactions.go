@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +17,19 @@ type TransactionStore struct {
 
 func NewTransactionStore(db *sql.DB) *TransactionStore {
 	return &TransactionStore{db: db}
+}
+
+var numericKeyword = regexp.MustCompile(`^\d+(\.\d*)?$`)
+
+// keywordAmount reads a search keyword as an amount. Commas are thousands
+// separators. ok is false when the keyword isn't a number.
+func keywordAmount(keyword string) (amount float64, ok bool) {
+	s := strings.ReplaceAll(strings.TrimSpace(keyword), ",", "")
+	if !numericKeyword.MatchString(s) {
+		return 0, false
+	}
+	amount, err := strconv.ParseFloat(s, 64)
+	return amount, err == nil
 }
 
 type ListFilter struct {
@@ -56,9 +70,20 @@ func (s *TransactionStore) List(ctx context.Context, f ListFilter, accountStore 
 		args = append(args, f.To)
 	}
 	if f.Keyword != "" {
-		conditions = append(conditions, "(t.merchant LIKE ? OR ti.description LIKE ?)")
+		match := "t.merchant LIKE ? OR ti.description LIKE ?"
 		like := "%" + f.Keyword + "%"
 		args = append(args, like, like)
+		// A number also finds transactions of exactly that total, whether
+		// in their own currency or another they carry. The tolerance only
+		// absorbs float rounding.
+		if amount, ok := keywordAmount(f.Keyword); ok {
+			match += ` OR ABS(t.amount - ?) < 0.000001
+				OR EXISTS (SELECT 1 FROM transaction_amounts ta
+				           WHERE ta.transaction_id = t.id AND ta.deleted_at IS NULL
+				             AND ABS(ta.amount - ?) < 0.000001)`
+			args = append(args, amount, amount)
+		}
+		conditions = append(conditions, "("+match+")")
 	}
 
 	where := ""
