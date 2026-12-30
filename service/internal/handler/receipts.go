@@ -362,10 +362,15 @@ func claudeErrorMessage(err error) string {
 // Output budgets for the receipt analysis call. A PDF is often a multi-page
 // statement or order history, whose JSON is far longer than a single
 // receipt photo's.
+//
+// Thinking is turned off (see noThinking) because it counts against the same
+// budget, and can use all of it before any JSON is written.
 const (
-	imageMaxTokens = 1024
-	pdfMaxTokens   = 4096
+	imageMaxTokens = 4096
+	pdfMaxTokens   = 16000
 )
+
+var noThinking = anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{}}
 
 // analyzeReceiptWithClaude extracts the transactions from an uploaded
 // receipt. Images go to Claude as image blocks and PDFs (mediaType
@@ -437,7 +442,7 @@ Rules:
 - If it shows just one receipt, return an array with a single object
 - amount is the total amount paid per transaction
 - currency should be inferred from symbols or context (default to AED if unknown)
-- other_amounts is only for a receipt that itself prints the same total in more than one currency (e.g. "AED 50.00 / USD 13.61", or a card slip showing both the local and the billed currency): put the currency actually paid in amount/currency, and list each additional currency's printed total here. Only copy amounts that are shown — never convert or estimate one yourself. Omit other_amounts (or use []) when only one currency appears, and never repeat the main currency in it
+- other_amounts: whenever the file shows a transaction's total in more than one currency, list every one of them: put the currency actually paid in amount/currency, and each other currency's total here. This includes converted or approximate values, however small or faint (e.g. "Rp 225,000" paid with "≈ AED 50.00" under it, "AED 50.00 / USD 13.61", a card slip showing both the local and the billed currency, or a statement line with the original foreign amount). Only copy amounts that are shown — never convert or estimate one yourself. Omit other_amounts (or use []) when only one currency appears, and never repeat the main currency in it
 - transaction_date should be the date on the receipt (default to today if not found). If the year isn't shown or is otherwise unclear, use today's year rather than guessing an older one
 - items should list individual line items if visible; omit the items field if none are visible
 - item quantity is the number of units of that item purchased, if shown on the receipt (e.g. "2x", "3 @ $1.00"); default it to 1 if no quantity is indicated
@@ -450,6 +455,7 @@ Rules:
 	msg, err := client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     claudeModel,
 		MaxTokens: maxTokens,
+		Thinking:  noThinking,
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(
 				fileBlock,
@@ -463,14 +469,25 @@ Rules:
 
 	for _, block := range msg.Content {
 		if block.Type == "text" {
-			text := strings.TrimSpace(block.Text)
-			text = strings.TrimPrefix(text, "```json")
-			text = strings.TrimPrefix(text, "```")
-			text = strings.TrimSuffix(text, "```")
-			return strings.TrimSpace(text), nil
+			return extractJSON(block.Text, "[", "]"), nil
 		}
 	}
-	return "", fmt.Errorf("no text content in claude response")
+	return "", fmt.Errorf("no text content in claude response (stop reason: %s)", msg.StopReason)
+}
+
+// extractJSON cuts the JSON value out of a reply. Claude is asked for JSON only,
+// but can still introduce it with a sentence or wrap it in a code fence. open
+// and close are the delimiters of the expected value. A reply without them is
+// returned as is, for the caller's parse error to report.
+func extractJSON(text, open, close string) string {
+	if _, fenced, ok := strings.Cut(text, "```"); ok {
+		text, _, _ = strings.Cut(strings.TrimPrefix(fenced, "json"), "```")
+	}
+	start, end := strings.Index(text, open), strings.LastIndex(text, close)
+	if start >= 0 && end > start {
+		text = text[start : end+len(close)]
+	}
+	return strings.TrimSpace(text)
 }
 
 func (h *ReceiptHandler) uploadToDrive(receiptID int64, filename string, imageBytes []byte, mediaType string) {

@@ -95,6 +95,9 @@ func TestAnalyzeReceiptSendsPDFAsDocumentBlock(t *testing.T) {
 	pdf := []byte("%PDF-1.4 fake")
 	req := captureClaudeRequest(t, "application/pdf", pdf)
 
+	if got := req["thinking"].(map[string]any)["type"]; got != "disabled" {
+		t.Errorf("thinking type = %v, want disabled", got)
+	}
 	block := firstBlock(t, req)
 	if block["type"] != "document" {
 		t.Fatalf("block type = %v, want document", block["type"])
@@ -120,5 +123,19 @@ func TestAnalyzeReceiptSendsImageAsImageBlock(t *testing.T) {
 	}
 	if got := req["max_tokens"].(float64); got != imageMaxTokens {
 		t.Errorf("max_tokens = %v, want %d", got, imageMaxTokens)
+	}
+}
+
+func TestExtractJSON(t *testing.T) {
+	want := `[{"items":[]}]`
+	for _, reply := range []string{
+		want,
+		"```json\n" + want + "\n```",
+		"Looking at the [statement], here it is:\n\n```json\n" + want + "\n```\nDone.",
+		"Here are the transactions: " + want,
+	} {
+		if got := extractJSON(reply, "[", "]"); got != want {
+			t.Errorf("extractJSON(%q) = %q", reply, got)
+		}
 	}
 }

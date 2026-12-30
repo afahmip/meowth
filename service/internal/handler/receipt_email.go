@@ -274,6 +274,7 @@ Rules:
 	msg, err := client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     claudeModel,
 		MaxTokens: 1024,
+		Thinking:  noThinking,
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(anthropic.NewTextBlock(prompt)),
 		},
@@ -284,14 +285,10 @@ Rules:
 
 	for _, block := range msg.Content {
 		if block.Type == "text" {
-			text := strings.TrimSpace(block.Text)
-			text = strings.TrimPrefix(text, "```json")
-			text = strings.TrimPrefix(text, "```")
-			text = strings.TrimSuffix(text, "```")
-			return strings.TrimSpace(text), nil
+			return extractJSON(block.Text, "{", "}"), nil
 		}
 	}
-	return "", fmt.Errorf("no text in claude response")
+	return "", fmt.Errorf("no text in claude response (stop reason: %s)", msg.StopReason)
 }
 
 func newGmailService(ctx context.Context) (*gmail.Service, error) {
