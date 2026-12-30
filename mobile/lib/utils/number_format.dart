@@ -19,6 +19,17 @@ String addThousandsSeparators(String digits) {
 // commas. Used by every amount field's submit/validate path.
 double? parseAmount(String v) => double.tryParse(v.trim().replaceAll(',', ''));
 
+// What a search box's text means as an amount: a test for whether an amount
+// is exactly that, or null when the text isn't a number. The server's
+// transaction search follows the same rule.
+bool Function(double amount)? amountMatcher(String query) {
+  final s = query.trim().replaceAll(',', '');
+  if (!RegExp(r'^\d+(\.\d*)?$').hasMatch(s)) return null;
+  final n = double.parse(s);
+  // The tolerance only absorbs float rounding.
+  return (amount) => (amount - n).abs() < 0.000001;
+}
+
 // Formats an amount for an editable text field: the integer part always
 // gets comma separators; the fractional part is shown with two decimals
 // only when the amount actually has one (or when the caller always wants

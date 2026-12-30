@@ -228,6 +228,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
   List<Transaction> get _filteredTransactions {
     final kw = _searchController.text.trim().toLowerCase();
+    final matchesAmount = amountMatcher(kw);
     return _transactions.where((t) {
       if (_selectedCategoryKey != null) {
         final matchesCategory = _mode == 'items'
@@ -236,7 +237,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
         if (!matchesCategory) return false;
       }
       if (kw.isNotEmpty &&
-          !'${t.displayName} ${t.source}'.toLowerCase().contains(kw)) {
+          !'${t.displayName} ${t.source}'.toLowerCase().contains(kw) &&
+          // A number also searches the totals, in any currency.
+          !(matchesAmount != null &&
+              [t.amount, for (final a in t.otherAmounts) a.amount].any(matchesAmount))) {
         return false;
       }
       return true;
