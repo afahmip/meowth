@@ -267,7 +267,8 @@ class _BudgetPlanFormScreenState extends State<BudgetPlanFormScreen> {
   Widget _currencyDropdown() {
     // A plan saved in a currency that's no longer in the list still has to
     // show up as selected.
-    final options = planCurrencies.contains(_currency) ? planCurrencies : [...planCurrencies, _currency];
+    final options =
+        supportedCurrencies.contains(_currency) ? supportedCurrencies : [...supportedCurrencies, _currency];
     return DropdownButtonFormField<String>(
       initialValue: _currency,
       isExpanded: true,

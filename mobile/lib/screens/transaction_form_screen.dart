@@ -14,6 +14,7 @@ import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../services/session_manager.dart';
 import '../utils/drive_image.dart';
+import '../utils/currencies.dart';
 import '../utils/number_format.dart';
 import '../utils/receipt_file.dart';
 import '../widgets/other_amounts_editor.dart';
@@ -762,17 +763,14 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     );
   }
 
-  static const _currencyOptions = ['AED', 'IDR'];
-
   Widget _currencyDropdown() {
     // Keeps whatever currency an existing transaction already has as a
-    // selectable option even if it's outside the usual AED/IDR pair (e.g.
-    // one saved from a scanned receipt in another currency) — otherwise
-    // saving the form without touching this field would silently coerce it
-    // to the dropdown's default instead of preserving it.
-    final options = _currencyOptions.contains(_currency)
-        ? _currencyOptions
-        : [..._currencyOptions, _currency];
+    // selectable option even if it's outside the supported list (e.g. one
+    // saved from a scanned receipt) — otherwise the dropdown couldn't show
+    // it, and saving without touching this field would not preserve it.
+    final options = supportedCurrencies.contains(_currency)
+        ? supportedCurrencies
+        : [...supportedCurrencies, _currency];
     return DropdownButtonFormField<String>(
       value: _currency,
       isExpanded: true,

@@ -1,13 +1,13 @@
-const supportedCurrencies = ['AED', 'IDR', 'SGD', 'THB', 'USD'];
-
-const defaultCurrency = 'AED';
-
-// Currencies offered when making a budget plan. A plan is its own little
-// world (a trip abroad, say) and never has to match a transaction, so this
-// is wider than supportedCurrencies — it starts with those, then adds common
-// travel currencies.
-const planCurrencies = [
-  ...supportedCurrencies,
+// Every currency the app offers, wherever one is picked: a transaction's own
+// currency and its other-currency amounts, receipt review, budget plans, and
+// the preferred currency in Profile. The order matters: a newly added
+// other-currency row starts on the first one not already used.
+const supportedCurrencies = [
+  'AED',
+  'IDR',
+  'SGD',
+  'THB',
+  'USD',
   'JPY',
   'EUR',
   'GBP',
@@ -17,3 +17,5 @@ const planCurrencies = [
   'CNY',
   'HKD',
 ];
+
+const defaultCurrency = 'AED';

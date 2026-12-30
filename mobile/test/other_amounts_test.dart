@@ -12,6 +12,7 @@ import 'package:meowth/screens/receipt_upload_screen.dart';
 import 'package:meowth/screens/transaction_detail_screen.dart';
 import 'package:meowth/screens/transaction_form_screen.dart';
 import 'package:meowth/services/session_manager.dart';
+import 'package:meowth/utils/currencies.dart';
 import 'package:meowth/widgets/other_amounts_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -162,11 +163,9 @@ void main() {
     });
 
     testWidgets('stops offering to add once every currency is used', (tester) async {
-      await pumpEditor(tester, primary: 'AED', initial: const [
-        TransactionAmount(currency: 'IDR', amount: 1),
-        TransactionAmount(currency: 'SGD', amount: 1),
-        TransactionAmount(currency: 'THB', amount: 1),
-        TransactionAmount(currency: 'USD', amount: 1),
+      await pumpEditor(tester, primary: 'AED', initial: [
+        for (final c in supportedCurrencies)
+          if (c != 'AED') TransactionAmount(currency: c, amount: 1),
       ]);
 
       expect(find.text('Add another currency'), findsNothing);
