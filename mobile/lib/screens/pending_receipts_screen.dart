@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/receipt_api.dart';
 import '../config.dart';
 import '../models/receipt.dart';
+import '../models/transaction.dart';
 import '../models/receipt_upload_task.dart';
 import '../services/receipt_upload_manager.dart';
 import '../utils/number_format.dart';
@@ -415,6 +416,7 @@ class _PendingReceiptCard extends StatelessWidget {
     final subtitle = txns.length == 1
         ? '1 transaction · $currency $formattedTotal'
         : '${txns.length} transactions · $currency $formattedTotal';
+    final others = _otherTotals(txns, currency);
 
     return InkWell(
       onTap: onTap,
@@ -451,6 +453,11 @@ class _PendingReceiptCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(subtitle, style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                  if (others.isNotEmpty)
+                    Text(
+                      'Also ${others.map((a) => '${a.currency} ${formatAmountForInput(a.amount)}').join(' · ')}',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+                    ),
                 ],
               ),
             ),
@@ -464,6 +471,24 @@ class _PendingReceiptCard extends StatelessWidget {
       ),
     );
   }
+}
+
+// The receipt's total in each other currency. One is only listed when every
+// purchase on the receipt shows it, so a partial sum never passes for the total.
+List<TransactionAmount> _otherTotals(List<ReceiptTransactionDraft> txns, String primaryCurrency) {
+  if (txns.isEmpty) return const [];
+  final perPurchase = [
+    for (final t in txns)
+      {for (final a in cleanOtherAmounts(t.otherAmounts, primaryCurrency)) a.currency: a.amount},
+  ];
+  return [
+    for (final currency in perPurchase.first.keys)
+      if (perPurchase.every((p) => p.containsKey(currency)))
+        TransactionAmount(
+          currency: currency,
+          amount: perPurchase.fold(0, (sum, p) => sum + p[currency]!),
+        ),
+  ];
 }
 
 class _PendingReceiptCardSkeleton extends StatelessWidget {

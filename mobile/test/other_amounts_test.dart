@@ -7,6 +7,8 @@ import 'package:http/testing.dart';
 import 'package:meowth/api/transaction_api.dart';
 import 'package:meowth/models/receipt.dart';
 import 'package:meowth/models/transaction.dart';
+import 'package:meowth/screens/pending_receipts_screen.dart';
+import 'package:meowth/screens/receipt_upload_screen.dart';
 import 'package:meowth/screens/transaction_detail_screen.dart';
 import 'package:meowth/screens/transaction_form_screen.dart';
 import 'package:meowth/services/session_manager.dart';
@@ -260,6 +262,80 @@ void main() {
 
       expect(patches.single['currency'], 'IDR');
       expect(patches.single['other_amounts'], isEmpty);
+    });
+  });
+
+  group('new receipt review', () {
+    testWidgets('pre-fills the currencies found and saves them', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final created = <Map<String, dynamic>>[];
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(
+          home: ReceiptUploadScreen(
+            pendingReceiptId: 5,
+            pendingDrafts: [
+              ReceiptTransactionDraft(
+                merchant: 'Warung',
+                amount: 225000,
+                currency: 'IDR',
+                otherAmounts: [TransactionAmount(currency: 'AED', amount: 50)],
+                type: 'expense',
+              ),
+            ],
+          ),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(TextField, '50'), findsOneWidget);
+        await tester.tap(find.text('Save All (1)'));
+        await tester.pumpAndSettle();
+      }, () => MockClient((req) async {
+            if (req.method == 'POST' && req.url.path == '/transactions') {
+              created.add(jsonDecode(req.body) as Map<String, dynamic>);
+              return http.Response('{"id":9}', 201);
+            }
+            if (req.method == 'PATCH') return http.Response('', 204);
+            return http.Response('[]', 200);
+          }));
+
+      expect(created.single['currency'], 'IDR');
+      expect(created.single['other_amounts'], [
+        {'currency': 'AED', 'amount': 50},
+      ]);
+    });
+  });
+
+  group('pending receipt cards', () {
+    testWidgets('show other currencies, totalled only when every purchase has them', (tester) async {
+      Map<String, dynamic> purchase(List<Map<String, dynamic>> others) => {
+            'merchant': 'Warung',
+            'amount': 100000,
+            'currency': 'IDR',
+            'other_amounts': others,
+            'type': 'expense',
+          };
+      const aed = {'currency': 'AED', 'amount': 22.5};
+      const usd = {'currency': 'USD', 'amount': 6};
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: PendingReceiptsScreen()));
+        await tester.pumpAndSettle();
+      }, () => MockClient((req) async => http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'filename': 'a.jpg',
+                'transaction_ids': [],
+                'created_at': '2026-12-30 10:00:00',
+                'transactions': [purchase([aed, usd]), purchase([aed])],
+              },
+            ]),
+            200,
+          )));
+
+      expect(find.text('Also AED 45'), findsOneWidget);
     });
   });
 

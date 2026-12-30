@@ -77,6 +77,35 @@ void main() {
     expect(receiptTotalDiffers(_draft(amount: 42.5, currency: 'USD'), amount: 40, currency: 'AED'), isFalse);
   });
 
+  group('receiptOtherAmounts', () {
+    ReceiptTransactionDraft paid(double amount, String currency, Map<String, double> others) =>
+        ReceiptTransactionDraft(
+          merchant: 'Cafe',
+          amount: amount,
+          currency: currency,
+          type: 'expense',
+          otherAmounts: [
+            for (final e in others.entries) TransactionAmount(currency: e.key, amount: e.value),
+          ],
+        );
+    List<String> found(List<ReceiptTransactionDraft> purchases) => [
+          for (final a in receiptOtherAmounts(purchases, amount: 12.5, currency: 'AED'))
+            '${a.currency} ${a.amount}',
+        ];
+
+    test('includes the paid currency when the transaction is saved in another', () {
+      expect(found([paid(55000, 'IDR', {'AED': 12.5})]), ['IDR 55000.0']);
+    });
+
+    test('picks the matching purchase out of several', () {
+      expect(found([paid(99, 'AED', {'USD': 27}), paid(12.5, 'AED', {'IDR': 55000})]), ['IDR 55000.0']);
+    });
+
+    test('does not guess between several purchases', () {
+      expect(found([paid(99, 'AED', {'USD': 27}), paid(80, 'AED', {'IDR': 55000})]), isEmpty);
+    });
+  });
+
   group('ReceiptAnalysis', () {
     test('reads what the server found', () {
       final a = ReceiptAnalysis.fromJson({
@@ -355,6 +384,39 @@ void main() {
           expect(find.text('Items found on the receipt'), findsNothing);
         },
       );
+    });
+
+    testWidgets('offers the other currencies, and saves them when accepted', (tester) async {
+      final seen = await pumpForm(
+        tester,
+        uploadResponse: {
+          'id': 5,
+          'transactions': [
+            {
+              ..._draftJson(items: const []),
+              'other_amounts': [
+                {'currency': 'IDR', 'amount': 55000},
+              ],
+            },
+          ],
+        },
+        interact: (_) async {
+          await attachPdf(tester);
+
+          expect(find.text('Other currencies on the receipt'), findsOneWidget);
+          await tapInSheet(tester, 'Add amounts');
+
+          expect(find.text('Currency amounts added — save to keep the changes.'), findsOneWidget);
+          expect(find.widgetWithText(TextField, '55,000'), findsOneWidget);
+          await save(tester);
+        },
+      );
+
+      final update = seen.firstWhere((s) => s.startsWith('PATCH /transactions/1 '));
+      final body = jsonDecode(update.substring('PATCH /transactions/1 '.length));
+      expect(body['other_amounts'], [
+        {'currency': 'IDR', 'amount': 55000},
+      ]);
     });
 
     testWidgets('a failed upload reports the error and changes nothing', (tester) async {

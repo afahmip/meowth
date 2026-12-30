@@ -92,6 +92,30 @@ class ReceiptAnalysis {
       );
 }
 
+// The totals a receipt shows in currencies other than [currency], for a
+// transaction already saved as [amount] [currency]. The purchase is the one
+// that shows that exact total in any of its currencies, or else the only one
+// on the receipt. With several and no single answer, nothing is returned
+// rather than guessing.
+List<TransactionAmount> receiptOtherAmounts(
+  List<ReceiptTransactionDraft> purchases, {
+  required double amount,
+  required String currency,
+}) {
+  List<TransactionAmount> totals(ReceiptTransactionDraft p) => [
+        TransactionAmount(currency: p.currency, amount: p.amount),
+        ...p.otherAmounts,
+      ];
+  final matches = purchases
+      .where((p) => totals(p).any((a) =>
+          a.currency.toUpperCase() == currency.toUpperCase() &&
+          (a.amount - amount).abs() < 0.005))
+      .toList();
+  final candidates = matches.isEmpty ? purchases : matches;
+  if (candidates.length != 1) return const [];
+  return cleanOtherAmounts(totals(candidates.single), currency);
+}
+
 // One entry from GET /receipts/jobs?batch_id=... — the async upload+analyze
 // job behind a single uploaded image (see ReceiptUploadManager). Once
 // status is "done", the resulting receipt already shows up via the regular

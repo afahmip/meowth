@@ -73,6 +73,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   late final TextEditingController _amountCtrl;
   late String _currency;
   late List<TransactionAmount> _otherAmounts;
+  // Bumped to rebuild the currency rows when they're changed from outside the
+  // editor, which only reads its initial value once.
+  int _otherAmountsRevision = 0;
   late String _type;
   late String _spendingType;
   late int _importanceLevel;
@@ -289,10 +292,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     if (analysis != null && analyze && mounted) await _reviewAnalysis(analysis);
   }
 
-  // The receipt is attached by now; this is about its items. Anything that
-  // stops the analysis from yielding some says so rather than failing
-  // silently, and the user is only asked to choose when there's something to
-  // choose.
+  // The receipt is attached by now; this is about its other currencies and its
+  // items. Anything that stops the analysis from yielding items says so rather
+  // than failing silently, and the user is only asked to choose when there's
+  // something to choose.
   Future<void> _reviewAnalysis(ReceiptAnalysis analysis) async {
     final messenger = ScaffoldMessenger.of(context);
     if (analysis.error != null) {
@@ -301,10 +304,14 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       ));
       return;
     }
+    final addedAmounts = await _offerOtherAmounts(analysis);
+    if (!mounted) return;
     final candidates = analysis.transactions.where((t) => t.items.isNotEmpty).toList();
     if (candidates.isEmpty) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Receipt attached. No line items were found on it.'),
+      messenger.showSnackBar(SnackBar(
+        content: Text(addedAmounts
+            ? 'Currency amounts added — save to keep the changes.'
+            : 'Receipt attached. No line items were found on it.'),
       ));
       return;
     }
@@ -322,6 +329,48 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     messenger.showSnackBar(const SnackBar(
       content: Text('Items updated from the receipt — save to keep the changes.'),
     ));
+  }
+
+  // Offers the totals the receipt shows in other currencies and isn't already
+  // recorded here. Like the items, they're only staged until the user saves.
+  Future<bool> _offerOtherAmounts(ReceiptAnalysis analysis) async {
+    final found = receiptOtherAmounts(
+      analysis.transactions,
+      amount: parseAmount(_amountCtrl.text) ?? widget.transaction!.amount,
+      currency: _currency,
+    )
+        .where((a) => !_otherAmounts
+            .any((o) => o.currency == a.currency && o.amount == a.amount))
+        .toList();
+    if (found.isEmpty) return false;
+
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Other currencies on the receipt'),
+        content: Text(found
+            .map((a) => '${a.currency} ${formatAmountForInput(a.amount)}')
+            .join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Skip'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Add amounts'),
+          ),
+        ],
+      ),
+    );
+    if (add != true || !mounted) return false;
+
+    // A currency already listed is updated to what the receipt says.
+    setState(() {
+      _otherAmounts = cleanOtherAmounts([...found, ..._otherAmounts], _currency);
+      _otherAmountsRevision++;
+    });
+    return true;
   }
 
   // Stages the receipt's items in the form like any other edit — nothing is
@@ -426,6 +475,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             ),
             const SizedBox(height: 8),
             OtherAmountsEditor(
+              key: ValueKey(_otherAmountsRevision),
               initial: _otherAmounts,
               primaryCurrency: _currency,
               onChanged: (amounts) => _otherAmounts = amounts,
@@ -612,7 +662,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           title: const Text('Read items from the receipt',
               style: TextStyle(fontSize: 14, color: Color(0xFF111827))),
           subtitle: const Text(
-            'Offers to fill in this transaction\'s items from the receipt',
+            'Offers to fill in items and other currencies from the receipt',
             style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
           ),
           value: _readItems,
