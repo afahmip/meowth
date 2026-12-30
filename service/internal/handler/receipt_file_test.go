@@ -74,7 +74,7 @@ func captureClaudeRequest(t *testing.T, mediaType string, data []byte) map[strin
 	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 
-	out, err := analyzeReceiptWithClaude(context.Background(), data, mediaType, nil)
+	out, err := analyzeReceiptWithClaude(context.Background(), data, mediaType, receiptChoices{})
 	if err != nil {
 		t.Fatalf("analyzeReceiptWithClaude: %v", err)
 	}

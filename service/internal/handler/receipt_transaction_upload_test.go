@@ -58,7 +58,7 @@ func newUploadFixture(t *testing.T, reply claudeReply) *uploadFixture {
 	t.Setenv("ANTHROPIC_BASE_URL", claude.URL)
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 
-	h := NewReceiptHandler(store.NewReceiptImageStore(db), store.NewCategoryStore(db), store.NewReceiptJobStore(db))
+	h := NewReceiptHandler(store.NewReceiptImageStore(db), store.NewCategoryStore(db), store.NewPaymentMethodStore(db), store.NewReceiptJobStore(db))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /transactions/{id}/receipt", RequireUser(h.UploadForTransaction))
 	f.server = WithUser(store.NewUserStore(db), mux)

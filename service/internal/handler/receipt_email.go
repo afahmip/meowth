@@ -218,7 +218,7 @@ func fetchAndAnalyzeEmail(ctx context.Context, svc *gmail.Service, msgID string)
 
 	var txn model.ReceiptTransaction
 	json.Unmarshal([]byte(claudeResponse), &txn)
-	sanitizeReceiptTransaction(&txn, nil)
+	sanitizeReceiptTransaction(&txn, receiptChoices{})
 
 	return emailAnalysis{
 		GmailMessageID: msgID,

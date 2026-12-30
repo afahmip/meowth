@@ -41,7 +41,7 @@ func main() {
 	catHandler := handler.NewCategoryHandler(categoryStore)
 	pmHandler := handler.NewPaymentMethodHandler(paymentMethodStore)
 	accHandler := handler.NewAccountHandler(accountStore)
-	receiptHandler := handler.NewReceiptHandler(store.NewReceiptImageStore(db), categoryStore, store.NewReceiptJobStore(db))
+	receiptHandler := handler.NewReceiptHandler(store.NewReceiptImageStore(db), categoryStore, paymentMethodStore, store.NewReceiptJobStore(db))
 	receiptEmailHandler := handler.NewReceiptEmailHandler(store.NewReceiptEmailStore(db))
 	budgetPlanHandler := handler.NewBudgetPlanHandler(store.NewBudgetPlanStore(db))
 

@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import '../api/category_api.dart';
+import '../api/payment_method_api.dart';
 import '../api/receipt_api.dart';
 import '../api/transaction_api.dart';
 import '../config.dart';
 import '../models/category.dart';
+import '../models/payment_method.dart';
 import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../services/receipt_upload_manager.dart';
@@ -57,6 +59,7 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
   // building the review UI so every draft card's category resolution has
   // the real list instead of racing an empty one.
   late final Future<List<Category>> _categoriesFuture;
+  late final Future<List<PaymentMethod>> _paymentMethodsFuture;
   final _picker = ImagePicker();
 
   _Stage _stage = _Stage.picking;
@@ -74,6 +77,7 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
   // causing Flutter to reuse the wrong card's editing state after the shift.
   List<Key> _draftKeys = [];
   List<Category> _categories = [];
+  List<PaymentMethod> _paymentMethods = [];
   bool _saving = false;
 
   @override
@@ -83,6 +87,8 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
     _txnApi = TransactionApi(AppConfig.baseUrl);
     _categoryApi = CategoryApi(AppConfig.baseUrl);
     _categoriesFuture = _categoryApi.list().catchError((_) => <Category>[]);
+    _paymentMethodsFuture =
+        PaymentMethodApi(AppConfig.baseUrl).list().catchError((_) => <PaymentMethod>[]);
     if (widget.pendingReceiptId != null) {
       _stage = _Stage.analyzing;
       _loadPending();
@@ -91,9 +97,11 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
 
   Future<void> _loadPending() async {
     final cats = await _categoriesFuture;
+    final methods = await _paymentMethodsFuture;
     setState(() {
       _receiptId = widget.pendingReceiptId;
       _categories = cats;
+      _paymentMethods = methods;
       _drafts = List.of(widget.pendingDrafts ?? []);
       _draftKeys = List.generate(_drafts.length, (_) => UniqueKey());
       _stage = _Stage.reviewing;
@@ -201,6 +209,9 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
           importanceLevel: d.importanceLevel,
           source: 'receipt',
           categoryId: d.categoryId,
+          // A saved draft can name a method that has since been deleted.
+          paymentMethodId:
+              _paymentMethods.any((m) => m.id == d.paymentMethodId) ? d.paymentMethodId : null,
           items: d.items
               .map((i) => TransactionItemInput(
                     description: i.description,
@@ -454,6 +465,7 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
               key: _draftKeys[i],
               draft: _drafts[i],
               categories: _categories,
+              paymentMethods: _paymentMethods,
               onChanged: (updated) => _drafts[i] = updated,
               onRemove: () => _removeDraft(i),
             ),
@@ -543,6 +555,7 @@ class _ReceiptUploadScreenState extends State<ReceiptUploadScreen> {
 class _DraftTransactionCard extends StatefulWidget {
   final ReceiptTransactionDraft draft;
   final List<Category> categories;
+  final List<PaymentMethod> paymentMethods;
   final ValueChanged<ReceiptTransactionDraft> onChanged;
   final VoidCallback onRemove;
 
@@ -550,6 +563,7 @@ class _DraftTransactionCard extends StatefulWidget {
     super.key,
     required this.draft,
     required this.categories,
+    required this.paymentMethods,
     required this.onChanged,
     required this.onRemove,
   });
@@ -565,6 +579,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
   late List<TransactionAmount> _otherAmounts;
   late String _type;
   late int? _categoryId;
+  late int? _paymentMethodId;
   late String _spendingType;
   late int _importanceLevel;
   DateTime? _date;
@@ -584,6 +599,8 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
     _otherAmounts = List.of(d.otherAmounts);
     _type = d.type;
     _categoryId = d.categoryId;
+    _paymentMethodId =
+        widget.paymentMethods.any((m) => m.id == d.paymentMethodId) ? d.paymentMethodId : null;
     _spendingType = d.spendingType;
     _importanceLevel = d.importanceLevel;
     _date =
@@ -610,6 +627,7 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
       type: _type,
       notes: widget.draft.notes,
       categoryId: _categoryId,
+      paymentMethodId: _paymentMethodId,
       spendingType: _spendingType,
       importanceLevel: _importanceLevel,
       items: _items,
@@ -785,6 +803,21 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
               _emit();
             },
             decoration: _fieldDecoration('Category'),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int?>(
+            initialValue: _paymentMethodId,
+            isExpanded: true,
+            items: [
+              const DropdownMenuItem(value: null, child: Text('No payment method')),
+              for (final m in widget.paymentMethods)
+                DropdownMenuItem(value: m.id, child: Text(m.label)),
+            ],
+            onChanged: (v) {
+              setState(() => _paymentMethodId = v);
+              _emit();
+            },
+            decoration: _fieldDecoration('Payment method'),
           ),
           const SizedBox(height: 8),
           Wrap(

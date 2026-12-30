@@ -214,18 +214,14 @@ func (h *ReceiptHandler) processJob(ctx context.Context, id int64) {
 		return
 	}
 
-	categories, err := h.categoryStore.List(ctx)
+	choices, err := h.loadChoices(ctx)
 	if err != nil {
-		log.Printf("receipt job %d: list categories error: %v", id, err)
+		log.Printf("receipt job %d: %v", id, err)
 		h.retryOrFail(ctx, job, err.Error())
 		return
 	}
-	validCategoryIDs := make(map[int64]bool, len(categories))
-	for _, c := range categories {
-		validCategoryIDs[c.ID] = true
-	}
 
-	claudeResponse, err := analyzeReceiptWithClaude(ctx, job.ImageData, job.MediaType, categories)
+	claudeResponse, err := analyzeReceiptWithClaude(ctx, job.ImageData, job.MediaType, choices)
 	if err != nil {
 		log.Printf("receipt job %d: claude analysis error: %v", id, err)
 		h.retryOrFail(ctx, job, claudeErrorMessage(err))
@@ -239,7 +235,7 @@ func (h *ReceiptHandler) processJob(ctx context.Context, id int64) {
 		return
 	}
 	for i := range txns {
-		sanitizeReceiptTransaction(&txns[i], validCategoryIDs)
+		sanitizeReceiptTransaction(&txns[i], choices)
 	}
 
 	var firstDate, firstMerchant string

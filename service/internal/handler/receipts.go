@@ -33,18 +33,20 @@ import (
 const claudeModel = anthropic.Model("claude-sonnet-5")
 
 type ReceiptHandler struct {
-	store         *store.ReceiptImageStore
-	categoryStore *store.CategoryStore
-	jobStore      *store.ReceiptJobStore
-	jobQueue      chan int64
+	store              *store.ReceiptImageStore
+	categoryStore      *store.CategoryStore
+	paymentMethodStore *store.PaymentMethodStore
+	jobStore           *store.ReceiptJobStore
+	jobQueue           chan int64
 }
 
-func NewReceiptHandler(s *store.ReceiptImageStore, cs *store.CategoryStore, js *store.ReceiptJobStore) *ReceiptHandler {
+func NewReceiptHandler(s *store.ReceiptImageStore, cs *store.CategoryStore, pms *store.PaymentMethodStore, js *store.ReceiptJobStore) *ReceiptHandler {
 	return &ReceiptHandler{
-		store:         s,
-		categoryStore: cs,
-		jobStore:      js,
-		jobQueue:      make(chan int64, 100),
+		store:              s,
+		categoryStore:      cs,
+		paymentMethodStore: pms,
+		jobStore:           js,
+		jobQueue:           make(chan int64, 100),
 	}
 }
 
@@ -73,18 +75,14 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	categories, err := h.categoryStore.List(r.Context())
+	choices, err := h.loadChoices(r.Context())
 	if err != nil {
-		log.Printf("list categories error: %v", err)
+		log.Printf("analyze receipt: %v", err)
 		http.Error(w, "db error", http.StatusInternalServerError)
 		return
 	}
-	validCategoryIDs := make(map[int64]bool, len(categories))
-	for _, c := range categories {
-		validCategoryIDs[c.ID] = true
-	}
 
-	claudeResponse, err := analyzeReceiptWithClaude(r.Context(), imageBytes, mediaType, categories)
+	claudeResponse, err := analyzeReceiptWithClaude(r.Context(), imageBytes, mediaType, choices)
 	if err != nil {
 		log.Printf("claude analysis error: %v", err)
 		http.Error(w, "failed to analyze receipt: "+claudeErrorMessage(err), http.StatusBadGateway)
@@ -98,7 +96,7 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range txns {
-		sanitizeReceiptTransaction(&txns[i], validCategoryIDs)
+		sanitizeReceiptTransaction(&txns[i], choices)
 	}
 
 	// Use first transaction for filename generation
@@ -128,15 +126,19 @@ func (h *ReceiptHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 
 // sanitizeReceiptTransaction defends against a malformed or creative Claude
 // response the same way for every field it's asked to classify: a
-// category_id naming a stale or hallucinated id is dropped, an
+// category_id or payment_method_id naming a stale or hallucinated id is
+// dropped, an
 // importance_level outside 1-5 is clamped, a spending_type outside the
 // two known values falls back to "one_time", and other_amounts is cleaned up
 // (see sanitizeOtherAmounts) — never trust the model's output to already
 // satisfy the schema it was asked for.
-func sanitizeReceiptTransaction(t *model.ReceiptTransaction, validCategoryIDs map[int64]bool) {
+func sanitizeReceiptTransaction(t *model.ReceiptTransaction, choices receiptChoices) {
 	t.OtherAmounts = sanitizeOtherAmounts(t.OtherAmounts, t.Currency)
-	if t.CategoryID != nil && !validCategoryIDs[*t.CategoryID] {
+	if t.CategoryID != nil && !choices.hasCategory(*t.CategoryID) {
 		t.CategoryID = nil
+	}
+	if t.PaymentMethodID != nil && !choices.hasPaymentMethod(*t.PaymentMethodID) {
+		t.PaymentMethodID = nil
 	}
 	if t.SpendingType != "one_time" && t.SpendingType != "living_cost" {
 		t.SpendingType = "one_time"
@@ -149,7 +151,7 @@ func sanitizeReceiptTransaction(t *model.ReceiptTransaction, validCategoryIDs ma
 		if t.Items[j].Quantity <= 0 {
 			t.Items[j].Quantity = 1
 		}
-		if t.Items[j].CategoryID != nil && !validCategoryIDs[*t.Items[j].CategoryID] {
+		if t.Items[j].CategoryID != nil && !choices.hasCategory(*t.Items[j].CategoryID) {
 			t.Items[j].CategoryID = nil
 		}
 	}
@@ -289,17 +291,13 @@ func (h *ReceiptHandler) UploadForTransaction(w http.ResponseWriter, r *http.Req
 // a message that's safe to show the client, in which case the other two are
 // empty. The details are logged here.
 func (h *ReceiptHandler) analyzeUpload(ctx context.Context, data []byte, mediaType string) (string, []model.ReceiptTransaction, string) {
-	categories, err := h.categoryStore.List(ctx)
+	choices, err := h.loadChoices(ctx)
 	if err != nil {
-		log.Printf("analyze upload: list categories error: %v", err)
-		return "[]", []model.ReceiptTransaction{}, "could not load categories"
-	}
-	validCategoryIDs := make(map[int64]bool, len(categories))
-	for _, c := range categories {
-		validCategoryIDs[c.ID] = true
+		log.Printf("analyze upload: %v", err)
+		return "[]", []model.ReceiptTransaction{}, "could not load categories and payment methods"
 	}
 
-	claudeResponse, err := analyzeReceiptWithClaude(ctx, data, mediaType, categories)
+	claudeResponse, err := analyzeReceiptWithClaude(ctx, data, mediaType, choices)
 	if err != nil {
 		log.Printf("analyze upload: claude analysis error: %v", err)
 		return "[]", []model.ReceiptTransaction{}, claudeErrorMessage(err)
@@ -314,7 +312,7 @@ func (h *ReceiptHandler) analyzeUpload(ctx context.Context, data []byte, mediaTy
 		txns = []model.ReceiptTransaction{}
 	}
 	for i := range txns {
-		sanitizeReceiptTransaction(&txns[i], validCategoryIDs)
+		sanitizeReceiptTransaction(&txns[i], choices)
 	}
 	return claudeResponse, txns, ""
 }
@@ -375,7 +373,7 @@ var noThinking = anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.Think
 // analyzeReceiptWithClaude extracts the transactions from an uploaded
 // receipt. Images go to Claude as image blocks and PDFs (mediaType
 // application/pdf) as document blocks.
-func analyzeReceiptWithClaude(ctx context.Context, fileBytes []byte, mediaType string, categories []model.Category) (string, error) {
+func analyzeReceiptWithClaude(ctx context.Context, fileBytes []byte, mediaType string, choices receiptChoices) (string, error) {
 	client := anthropic.NewClient()
 	encoded := base64.StdEncoding.EncodeToString(fileBytes)
 
@@ -386,18 +384,6 @@ func analyzeReceiptWithClaude(ctx context.Context, fileBytes []byte, mediaType s
 		maxTokens = pdfMaxTokens
 	} else {
 		fileBlock = anthropic.NewImageBlockBase64(mediaType, encoded)
-	}
-
-	categoryInstruction := "Leave \"category_id\" null — no categories are available."
-	if len(categories) > 0 {
-		pairs := make([]string, len(categories))
-		for i, c := range categories {
-			pairs[i] = fmt.Sprintf("%d=%s", c.ID, c.Name)
-		}
-		categoryInstruction = fmt.Sprintf(
-			"Assign the best-matching category id to \"category_id\" for both the transaction and each item, choosing only from this list (id=name): %s. If nothing fits well, set \"category_id\" to null rather than guessing.",
-			strings.Join(pairs, ", "),
-		)
 	}
 
 	today := time.Now().Format("2006-01-02")
@@ -421,6 +407,7 @@ Return ONLY a JSON array with this exact structure (no markdown, no explanation)
     "type": "expense",
     "notes": "optional notes",
     "category_id": 0,
+    "payment_method_id": null,
     "spending_type": "one_time",
     "importance_level": 3,
     "items": [
@@ -450,7 +437,8 @@ Rules:
 - category_id must be one of the given ids (as a JSON number), or null — never invent an id or return a category name
 - spending_type is "living_cost" for recurring baseline expenses (groceries/staples, utilities, rent, subscriptions, insurance, routine commute), or "one_time" for discretionary/one-off purchases (dining out, entertainment, gadgets, gifts, ad-hoc shopping, travel); default to "one_time" if unclear
 - importance_level is an integer 1-5 rating how essential the spend is: 5 for essential/unavoidable (groceries, utilities, medical, debt payments), 3 for routine/moderate spend, 1 for fully discretionary spend (entertainment, impulse purchases); default to 3 if unclear
-- %s`, today, categoryInstruction)
+- %s
+- %s`, today, choices.categoryInstruction(), choices.paymentMethodInstruction())
 
 	msg, err := client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     claudeModel,
