@@ -6,6 +6,7 @@ import '../models/category.dart';
 import '../models/summary.dart';
 import '../models/transaction.dart';
 import '../utils/currencies.dart';
+import '../utils/currency_summary.dart';
 import '../utils/number_format.dart';
 import '../widgets/shimmer_placeholder.dart';
 import '../widgets/storage_percentage_bar.dart';
@@ -94,6 +95,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
   String? _selectedCategoryKey;
   // Null shows every currency.
   String? _currencyFilter;
+  // Null totals each expense in its own currency, as the server's summary does.
+  String? _sumCurrency;
   _ListSort _sort = _ListSort.newest;
   final _searchController = TextEditingController();
 
@@ -159,15 +162,25 @@ class _SummaryScreenState extends State<SummaryScreen> {
         to: _to == null ? null : _fmt(_to!),
         mode: _mode,
       );
-      // This screen filters/searches its transaction list entirely on the
-      // client, so it needs the whole period in one page rather than the
-      // small pages the infinite-scrolling home list uses.
-      final page = await _api.list(from: summary.from, to: summary.to, limit: 200);
+      // This screen filters, searches and sums its transactions on the client,
+      // so it needs every one in the period, not just the first page.
+      final transactions = <Transaction>[];
+      var hasMore = true;
+      while (hasMore) {
+        final page = await _api.list(
+          from: summary.from,
+          to: summary.to,
+          limit: 200,
+          offset: transactions.length,
+        );
+        transactions.addAll(page.items);
+        hasMore = page.hasMore && page.items.isNotEmpty;
+      }
       setState(() {
         _summary = summary;
         _from = DateTime.parse(summary.from);
         _to = DateTime.parse(summary.to);
-        _transactions = page.items;
+        _transactions = transactions;
       });
     } catch (e) {
       setState(() => _error = e.toString());
@@ -286,12 +299,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
     return [for (final (_, t) in indexed) t];
   }
 
-  // Only the currencies found in this period, plus the one being filtered on
+  // Only the currencies found in [transactions], plus the one already picked
   // so it stays selected (and can be cleared) after moving to another period.
-  List<String> get _currencyChoices {
+  List<String> _currencyChoices(Iterable<Transaction> transactions, String? picked) {
     final present = {
-      for (final t in _transactions) ..._currenciesOf(t),
-      if (_currencyFilter != null) _currencyFilter!,
+      for (final t in transactions) ..._currenciesOf(t),
+      if (picked != null) picked,
     };
     final unlisted = present.where((c) => !supportedCurrencies.contains(c)).toList()..sort();
     return [...supportedCurrencies.where(present.contains), ...unlisted];
@@ -308,7 +321,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
               isExpanded: true,
               items: [
                 const DropdownMenuItem(value: null, child: Text('All currencies')),
-                for (final c in _currencyChoices) DropdownMenuItem(value: c, child: Text(c)),
+                for (final c in _currencyChoices(_transactions, _currencyFilter))
+                  DropdownMenuItem(value: c, child: Text(c)),
               ],
               onChanged: (v) => setState(() => _currencyFilter = v),
               style: _controlStyle,
@@ -332,6 +346,28 @@ class _SummaryScreenState extends State<SummaryScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _sumCurrencyControl() {
+    final expenses = _transactions.where((t) => t.type == 'expense');
+    return _controlBox(
+      DropdownButton<String?>(
+        key: const Key('sum-currency'),
+        value: _sumCurrency,
+        isExpanded: true,
+        items: [
+          const DropdownMenuItem(value: null, child: Text('Sum: original currencies')),
+          for (final c in _currencyChoices(expenses, _sumCurrency))
+            DropdownMenuItem(value: c, child: Text('Sum: $c amounts')),
+        ],
+        onChanged: (v) => setState(() {
+          _sumCurrency = v;
+          // The picked category may have nothing in this currency.
+          _selectedCategoryKey = null;
+        }),
+        style: _controlStyle,
+      ),
     );
   }
 
@@ -396,7 +432,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
       );
     }
 
-    final summary = _summary!;
+    var summary = _summary!;
+    var leftOut = 0;
+    if (_sumCurrency != null) {
+      (summary: summary, leftOut: leftOut) =
+          summarizeIn(_sumCurrency!, base: summary, transactions: _transactions);
+    }
     final colors = List.generate(
       summary.categories.length,
       (i) => _palette[i % _palette.length],
@@ -436,6 +477,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _modeToggle(),
           ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _sumCurrencyControl(),
+          ),
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -466,6 +512,15 @@ class _SummaryScreenState extends State<SummaryScreen> {
                     style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
                   ),
                 ],
+                if (leftOut > 0) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    leftOut == 1
+                        ? '1 expense has no $_sumCurrency amount and is not counted'
+                        : '$leftOut expenses have no $_sumCurrency amount and are not counted',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 StoragePercentageBar(
                   categories: summary.categories,
@@ -477,9 +532,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
                 ),
                 const SizedBox(height: 14),
                 if (summary.categories.isEmpty)
-                  const Text(
-                    'No expenses in this period',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                  Text(
+                    _sumCurrency == null
+                        ? 'No expenses in this period'
+                        : 'No $_sumCurrency expenses in this period',
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
                   )
                 else
                   Wrap(
