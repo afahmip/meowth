@@ -5,6 +5,7 @@ import '../config.dart';
 import '../models/category.dart';
 import '../models/summary.dart';
 import '../models/transaction.dart';
+import '../utils/currencies.dart';
 import '../utils/number_format.dart';
 import '../widgets/shimmer_placeholder.dart';
 import '../widgets/storage_percentage_bar.dart';
@@ -54,6 +55,24 @@ String _periodRangeLabel(_Period p) {
   return '${_monthNames[start.month - 1]} ${start.day} – ${_monthNames[end.month - 1]} ${end.day}';
 }
 
+// How the transaction list is ordered. newest is the order the server sends;
+// the others go by a transaction's own (primary) amount.
+enum _ListSort {
+  newest('Newest'),
+  amountHigh('Highest amount'),
+  amountLow('Lowest amount');
+
+  final String label;
+
+  const _ListSort(this.label);
+}
+
+// Every currency a transaction shows: its own, and any it also carries.
+Set<String> _currenciesOf(Transaction t) => {
+      t.currency.toUpperCase(),
+      for (final a in t.otherAmounts) a.currency.toUpperCase(),
+    };
+
 class SummaryScreen extends StatefulWidget {
   const SummaryScreen({super.key});
 
@@ -73,6 +92,9 @@ class _SummaryScreenState extends State<SummaryScreen> {
   List<Transaction> _transactions = [];
   Map<int, Category> _categoriesById = {};
   String? _selectedCategoryKey;
+  // Null shows every currency.
+  String? _currencyFilter;
+  _ListSort _sort = _ListSort.newest;
   final _searchController = TextEditingController();
 
   bool _loading = true;
@@ -229,7 +251,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
   List<Transaction> get _filteredTransactions {
     final kw = _searchController.text.trim().toLowerCase();
     final matchesAmount = amountMatcher(kw);
-    return _transactions.where((t) {
+    final matching = _transactions.where((t) {
+      if (_currencyFilter != null && !_currenciesOf(t).contains(_currencyFilter)) {
+        return false;
+      }
       if (_selectedCategoryKey != null) {
         final matchesCategory = _mode == 'items'
             ? t.items.any((i) => _categoryKey(i.categoryId) == _selectedCategoryKey)
@@ -245,7 +270,78 @@ class _SummaryScreenState extends State<SummaryScreen> {
       }
       return true;
     }).toList();
+    return _sorted(matching);
   }
+
+  // Equal amounts keep the order they came in (newest first), which
+  // List.sort alone doesn't promise.
+  List<Transaction> _sorted(List<Transaction> txns) {
+    if (_sort == _ListSort.newest) return txns;
+    final direction = _sort == _ListSort.amountHigh ? -1 : 1;
+    final indexed = txns.indexed.toList()
+      ..sort((a, b) {
+        final byAmount = a.$2.amount.compareTo(b.$2.amount) * direction;
+        return byAmount != 0 ? byAmount : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, t) in indexed) t];
+  }
+
+  // Only the currencies found in this period, plus the one being filtered on
+  // so it stays selected (and can be cleared) after moving to another period.
+  List<String> get _currencyChoices {
+    final present = {
+      for (final t in _transactions) ..._currenciesOf(t),
+      if (_currencyFilter != null) _currencyFilter!,
+    };
+    final unlisted = present.where((c) => !supportedCurrencies.contains(c)).toList()..sort();
+    return [...supportedCurrencies.where(present.contains), ...unlisted];
+  }
+
+  Widget _listControls() {
+    return Row(
+      children: [
+        Expanded(
+          child: _controlBox(
+            DropdownButton<String?>(
+              key: const Key('currency-filter'),
+              value: _currencyFilter,
+              isExpanded: true,
+              items: [
+                const DropdownMenuItem(value: null, child: Text('All currencies')),
+                for (final c in _currencyChoices) DropdownMenuItem(value: c, child: Text(c)),
+              ],
+              onChanged: (v) => setState(() => _currencyFilter = v),
+              style: _controlStyle,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _controlBox(
+            DropdownButton<_ListSort>(
+              key: const Key('list-sort'),
+              value: _sort,
+              isExpanded: true,
+              items: [
+                for (final sort in _ListSort.values)
+                  DropdownMenuItem(value: sort, child: Text(sort.label)),
+              ],
+              onChanged: (v) => setState(() => _sort = v ?? _sort),
+              style: _controlStyle,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static const _controlStyle = TextStyle(fontSize: 13, color: Color(0xFF111827));
+
+  Widget _controlBox(Widget child) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+        child: DropdownButtonHideUnderline(child: child),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -415,6 +511,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
                 ),
               ),
             ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _listControls(),
           ),
           const SizedBox(height: 8),
           _buildTransactionList(),
