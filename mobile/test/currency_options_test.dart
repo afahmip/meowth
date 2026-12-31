@@ -62,10 +62,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('the list includes the travel currencies, after the original ones', () {
-    expect(supportedCurrencies.take(5), ['AED', 'IDR', 'SGD', 'THB', 'USD']);
-    expect(supportedCurrencies, containsAll(['JPY', 'EUR', 'GBP', 'MYR', 'KRW', 'AUD', 'CNY', 'HKD']));
-    expect(supportedCurrencies.toSet().length, supportedCurrencies.length);
+  test('the list is exactly the currencies in use for now', () {
+    expect(supportedCurrencies, ['AED', 'IDR', 'SGD', 'JPY', 'MYR', 'USD']);
   });
 
   testWidgets('a new transaction: main and other currencies', (tester) async {
@@ -112,6 +110,21 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent.first['currency'], 'JPY');
+    });
+  });
+
+  testWidgets('a receipt in an unlisted currency is not relabelled', (tester) async {
+    const screen = ReceiptUploadScreen(
+      pendingReceiptId: 5,
+      pendingDrafts: [ReceiptTransactionDraft(merchant: '7-Eleven', amount: 460, currency: 'THB', type: 'expense')],
+    );
+
+    await show(tester, screen, () async {
+      expect(currencyLists(tester).first, [...supportedCurrencies, 'THB']);
+      await tester.tap(find.text('Save All (1)'));
+      await tester.pumpAndSettle();
+
+      expect(sent.first['currency'], 'THB');
     });
   });
 

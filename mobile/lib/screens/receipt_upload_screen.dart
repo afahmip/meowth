@@ -23,9 +23,11 @@ import 'pending_receipts_screen.dart';
 
 enum _Stage { picking, analyzing, reviewing }
 
+// A real currency code outside the offered list is kept: swapping it for the
+// default would record, say, 460 THB as 460 AED.
 String _normalizeCurrency(String currency) {
-  final upper = currency.toUpperCase();
-  return supportedCurrencies.contains(upper) ? upper : defaultCurrency;
+  final upper = currency.trim().toUpperCase();
+  return RegExp(r'^[A-Z]{3}$').hasMatch(upper) ? upper : defaultCurrency;
 }
 
 class ReceiptUploadScreen extends StatefulWidget {
@@ -726,7 +728,10 @@ class _DraftTransactionCardState extends State<_DraftTransactionCard> {
                   value: _currency,
                   isExpanded: true,
                   items: [
-                    for (final c in supportedCurrencies)
+                    for (final c in [
+                      ...supportedCurrencies,
+                      if (!supportedCurrencies.contains(_currency)) _currency,
+                    ])
                       DropdownMenuItem(value: c, child: Text(c)),
                   ],
                   onChanged: (v) {
