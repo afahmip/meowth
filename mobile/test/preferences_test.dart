@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:meowth/api/transaction_api.dart';
 import 'package:meowth/models/transaction.dart';
 import 'package:meowth/models/user.dart';
+import 'package:meowth/screens/categories_screen.dart';
 import 'package:meowth/screens/profile_screen.dart';
 import 'package:meowth/screens/transaction_form_screen.dart';
 import 'package:meowth/services/session_manager.dart';
@@ -170,6 +171,55 @@ void main() {
               return _json(_paymentMethodsJson);
             }
             return http.Response('boom', 500);
+          }));
+    });
+  });
+
+  group('profile settings', () {
+    testWidgets('opens the categories list', (tester) async {
+      await SessionManager.instance.login(_salsa);
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
+        await tester.pumpAndSettle();
+        expect(find.text('Settings'), findsOneWidget);
+
+        await tester.tap(find.text('Categories'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CategoriesScreen), findsOneWidget);
+      }, _fakeServer);
+    });
+
+    testWidgets('a payment method deleted there leaves the preference dropdown', (tester) async {
+      await SessionManager.instance.login(_salsa);
+      final methods = [
+        {'id': 2, 'name': 'Cash', 'emoji': '💵', 'type': 'cash'},
+      ];
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
+        await tester.pumpAndSettle();
+        expect(find.text('💵 Cash'), findsOneWidget);
+
+        await tester.tap(find.text('Payment Methods'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.delete_outline));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+
+        expect(find.text('💵 Cash'), findsNothing);
+        expect(find.text('None'), findsOneWidget);
+      }, () => MockClient((req) async {
+            if (req.method == 'DELETE') {
+              methods.clear();
+              return http.Response('', 204);
+            }
+            if (req.url.path == '/payment-methods') return _json(jsonEncode(methods));
+            return _json('[]');
           }));
     });
   });

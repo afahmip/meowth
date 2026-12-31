@@ -7,6 +7,8 @@ import '../models/user.dart';
 import '../services/session_manager.dart';
 import '../utils/currencies.dart';
 import '../widgets/user_avatar.dart';
+import 'categories_screen.dart';
+import 'payment_methods_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -39,6 +41,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } finally {
       if (mounted) setState(() => _loadingPaymentMethods = false);
     }
+  }
+
+  void _openCategories() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesScreen()));
+  }
+
+  Future<void> _openPaymentMethods() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentMethodsScreen()));
+    // Methods may have been added, renamed or deleted there, and the preferred
+    // method dropdown on this page lists them.
+    if (mounted) await _loadPaymentMethods();
   }
 
   Future<void> _logout() async {
@@ -143,6 +156,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              _sectionTitle('Settings'),
+              const SizedBox(height: 8),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    _linkRow(Icons.sell_outlined, 'Categories', _openCategories),
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    _linkRow(Icons.credit_card_outlined, 'Payment Methods', _openPaymentMethods),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               Material(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -246,6 +274,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
             fontWeight: FontWeight.w600,
             color: Color(0xFF6B7280),
             letterSpacing: 0.5,
+          ),
+        ),
+      );
+
+  Widget _linkRow(IconData icon, String label, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: const Color(0xFF111827)),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, style: _valueStyle)),
+              const Icon(Icons.chevron_right, size: 20, color: Color(0xFF9CA3AF)),
+            ],
           ),
         ),
       );

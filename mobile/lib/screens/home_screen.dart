@@ -9,8 +9,6 @@ import '../models/transaction.dart';
 import '../widgets/shimmer_placeholder.dart';
 import '../widgets/transaction_card.dart';
 import 'budget_plans_screen.dart';
-import 'categories_screen.dart';
-import 'payment_methods_screen.dart';
 import 'pending_receipts_screen.dart';
 import 'profile_screen.dart';
 import 'receipt_upload_screen.dart';
@@ -242,32 +240,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        // Compact so the six icons leave the title the room it had with five.
         actions: [
           IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.sell_outlined, color: Color(0xFF111827)),
-            tooltip: 'Categories',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-              );
-            },
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.credit_card_outlined, color: Color(0xFF111827)),
-            tooltip: 'Payment Methods',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const PaymentMethodsScreen()),
-              );
-            },
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.savings_outlined, color: Color(0xFF111827)),
             tooltip: 'Budget Plans',
             onPressed: () {
@@ -278,7 +252,6 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           IconButton(
-            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.pending_actions_outlined, color: Color(0xFF111827)),
             tooltip: 'Pending Receipts',
             onPressed: () async {
@@ -290,7 +263,6 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           IconButton(
-            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.donut_large_outlined, color: Color(0xFF111827)),
             onPressed: () {
               Navigator.push(
@@ -300,7 +272,6 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           IconButton(
-            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.person_outline, color: Color(0xFF111827)),
             tooltip: 'Profile',
             onPressed: () {

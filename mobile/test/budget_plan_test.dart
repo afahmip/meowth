@@ -541,20 +541,16 @@ void main() {
     });
   });
 
-  testWidgets('the home app bar keeps its icons compact so the title still fits', (tester) async {
+  testWidgets('the home app bar leaves categories and payment methods to Profile', (tester) async {
     await bigView(tester);
     await run(_FakeServer(), () async {
       await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
       await tester.pumpAndSettle();
 
-      for (final tooltip in [
-        'Categories',
-        'Payment Methods',
-        'Budget Plans',
-        'Pending Receipts',
-        'Profile',
-      ]) {
-        expect(tester.getSize(find.byTooltip(tooltip)).width, 40, reason: tooltip);
+      expect(find.byTooltip('Categories'), findsNothing);
+      expect(find.byTooltip('Payment Methods'), findsNothing);
+      for (final tooltip in ['Budget Plans', 'Pending Receipts', 'Profile']) {
+        expect(find.byTooltip(tooltip), findsOneWidget, reason: tooltip);
       }
     });
   });
